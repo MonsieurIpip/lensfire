@@ -1,6 +1,6 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '1.1.0';
+export const VERSION = '1.2.0';
 
 // Préfixe des identifiants PeerJS (évite les collisions avec d'autres applis).
 export const PEER_PREFIX = 'lensfire-v1-';
@@ -44,6 +44,28 @@ export const RULES = {
   stormDps: 4,
   stormDelayWithZone: 60000,
   maxDmgPerHit: 130,
+};
+
+// Modes de jeu. Les modes à objectif se jouent en deux équipes, avec réapparition.
+export const MODES = {
+  br: { name: 'Battle royale', short: 'Battle royale', teams: false },
+  ctf: { name: 'Capture du drapeau', short: 'Drapeau', teams: true },
+  koth: { name: 'Roi de la colline', short: 'Colline', teams: true },
+};
+
+export const TEAMS = [
+  { name: 'Rouge', fem: 'Rouge', color: [235, 64, 52] },
+  { name: 'Bleu', fem: 'Bleue', color: [45, 125, 245] },
+];
+
+export const OBJ = {
+  respawn: 10000,        // ms avant de revenir en jeu (modes à objectif)
+  flagRadius: 12,        // m : distance pour ramasser / déposer un drapeau
+  flagReturn: 30000,     // ms avant qu'un drapeau tombé retourne à sa base
+  flagCaptures: 3,       // captures pour gagner
+  flagSpacing: 60,       // m : écart base / centre si les drapeaux n'ont pas été posés
+  hillRadius: 15,        // m : rayon de la colline
+  hillTarget: 120,       // points (1 par seconde de contrôle) pour gagner
 };
 
 // Seuil de ressemblance des couleurs (0 = identique, 1+ = très différent).

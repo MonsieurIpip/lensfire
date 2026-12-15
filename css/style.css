@@ -338,3 +338,32 @@ body.dead #hud-right, body.dead #hud-left, body.dead #tap-hint { display: none; 
 
 /* Le bouton de lancement reste visible même si les réglages défilent */
 #btn-start { position: sticky; bottom: 0; }
+
+/* ================= Modes à objectif ================= */
+.team-dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 0 0 2px rgba(0, 0, 0, .4); }
+.field.wide { grid-column: 1 / -1; }
+#obj-box { display: flex; flex-direction: column; gap: 10px; }
+#obj-status span { font-weight: 700; }
+#btn-team { align-self: flex-start; min-height: 40px; }
+
+.stat b i { font-style: normal; opacity: .5; margin: 0 4px; }
+#player-tag { border-left: 3px solid var(--team, transparent); padding-left: 6px; }
+#crosshair.on-ally span, #crosshair.on-ally i { background: var(--shield); }
+
+#objective {
+  position: absolute; top: calc(56px + var(--safe-t)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 7px; white-space: nowrap; --obj: #fff;
+  padding: 5px 12px 5px 8px; border-radius: 999px; font-size: .78rem; font-weight: 700;
+  background: var(--glass); border: 1px solid color-mix(in srgb, var(--obj) 55%, transparent);
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+}
+#objective svg { width: 18px; height: 18px; color: var(--obj); }
+#obj-arrow { transition: transform .25s ease-out; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .7)); }
+#objective.on { background: color-mix(in srgb, var(--obj) 45%, rgba(10, 12, 17, .7)); animation: pulse 1.2s ease-in-out infinite; }
+#obj-alert {
+  position: absolute; top: calc(90px + var(--safe-t)); left: 50%; transform: translateX(-50%); white-space: nowrap;
+  background: var(--danger); color: #fff; border-radius: 8px; padding: 3px 10px; font-size: .72rem; font-weight: 800;
+  letter-spacing: .04em; animation: pulse 1s ease-in-out infinite;
+}
+body.carrier #vignette { box-shadow: inset 0 0 0 3px var(--gold), inset 0 0 40px rgba(255, 194, 71, .35); }
+body.dead #objective, body.dead #obj-alert { display: none; }

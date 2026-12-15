@@ -1,9 +1,10 @@
 // Mode démo : affiche l'interface avec de faux joueurs, sans caméra ni réseau.
 // Utile pour les captures d'écran et pour retoucher l'interface sur ordinateur.
-//   ?demo=hud | scope | lobby | end
+//   ?demo=hud | scope | lobby | end | ctf | koth | lobby-ctf | end-ctf
 
 import { buildBody } from './vision.js';
 import { css } from './color.js';
+import { offsetPos } from './host.js';
 
 const W = 1280, H = 720;
 
@@ -59,11 +60,35 @@ export function runDemo(mode, api) {
   };
   const now = Date.now();
   const state = { phase: 'lobby', settings: { duration: 300, zone: 150, hp: 100, hide: 20 }, players, pos: {}, t0: now - 96000, stormAt: now + 204000, zone: null, winner: null, now };
+  // Modes à objectif : Antoine et Max (Bleue) contre Léa et Sofia (Rouge).
+  const team = /ctf|koth/.test(mode);
+  if (team) {
+    const c = { lat: 48.8566, lon: 2.3522 };
+    Object.assign(players.host, { team: 1, caps: 1, hillTime: 0 }); Object.assign(players.p3, { team: 1, caps: 0, hillTime: 0 });
+    Object.assign(players.p2, { team: 0, caps: 1, hillTime: 0 }); Object.assign(players.p4, { team: 0, caps: 0, hillTime: 0, alive: false, respawnAt: now + 6000 });
+    state.settings.mode = mode.includes('koth') ? 'koth' : 'ctf';
+    state.points = { flags: [null, offsetPos(c, -40, -10)], hill: null };
+    state.endAt = now + 412000;
+    if (state.settings.mode === 'ctf') {
+      const b0 = offsetPos(c, -40, -10), b1 = offsetPos(c, 55, 30);
+      state.score = [1, 1];
+      state.flags = [
+        { base: b1, at: b1, state: 'base', carrier: null, droppedAt: 0 },
+        { base: b0, at: offsetPos(c, 8, 4), state: 'carried', carrier: 'p2', droppedAt: 0 },
+      ];
+    } else {
+      state.score = [31, 47];
+      state.hill = { ...offsetPos(c, 30, 22), r: 15, owner: 1, contested: false };
+      Object.assign(players.host, { hillTime: 31 }); Object.assign(players.p3, { hillTime: 22 }); Object.assign(players.p2, { hillTime: 25 });
+    }
+    api.local.fakePos = c; api.local.fakeHeading = 15;
+  }
+
   const fake = { id: 'host', code: 'K7XQ2', isHost: true, send() {}, close() {}, game: { s: state, setSettings() {}, start() {}, toLobby() {} } };
   api.setSession(fake);
   api.me.color = players.host.color; api.me.bottom = players.host.bottom; api.me.name = 'Antoine';
 
-  if (mode === 'lobby') {
+  if (mode === 'lobby' || mode === 'lobby-ctf') {
     api.enterLobby(); api.onState(state);
     if (location.hostname === 'localhost') document.getElementById('share-url').textContent = 'https://monsieuripip.github.io/lensfire/?room=K7XQ2';
     setTimeout(() => { document.getElementById('lobby-error').textContent = ''; }, 300);
@@ -74,11 +99,17 @@ export function runDemo(mode, api) {
     api.onState({ ...state, phase: 'ended', winner: 'host' });
     return;
   }
+  if (mode === 'end-ctf') {
+    Object.assign(players.host, { caps: 2, kills: 4, dmg: 388 }); Object.assign(players.p3, { caps: 1 });
+    api.onState({ ...state, score: [1, 3], phase: 'ended', winTeam: 1 });
+    return;
+  }
 
   const scope = mode === 'scope';
   const defs = scope
     ? [{ id: 'p2', lm: figure(640, 262, 250) }, { id: 'p3', lm: figure(980, 330, 170) }]
-    : [{ id: 'p2', lm: figure(640, 215, 420) }, { id: 'p3', lm: figure(250, 330, 230, 1) }];
+    : team ? [{ id: 'p2', lm: figure(700, 285, 360) }, { id: 'p3', lm: figure(260, 330, 230, 1) }]
+      : [{ id: 'p2', lm: figure(640, 215, 420) }, { id: 'p3', lm: figure(250, 330, 230, 1) }];
   const bg = document.getElementById('demo-bg');
   paintScene(bg, defs.map((d) => ({ lm: d.lm, color: players[d.id].color })));
   bg.classList.remove('hidden'); document.getElementById('video').classList.add('hidden');
@@ -86,8 +117,15 @@ export function runDemo(mode, api) {
   api.local.frame = { w: W, h: H };
   api.onState({ ...state, phase: 'playing' });
   setTimeout(() => {
-    api.onEvent({ t: 'ev', e: 'kill', killer: 'p2', victim: 'p4', head: true });
-    api.onEvent({ t: 'ev', e: 'kill', killer: 'host', victim: 'p4', head: false });
+    if (state.settings.mode === 'ctf') {
+      api.onEvent({ t: 'ev', e: 'kill', killer: 'host', victim: 'p4', head: true });
+      api.onEvent({ t: 'ev', e: 'flag', act: 'take', team: 1, by: 'p2' });
+    } else if (state.settings.mode === 'koth') {
+      api.onEvent({ t: 'ev', e: 'kill', killer: 'p3', victim: 'p4', head: false });
+    } else {
+      api.onEvent({ t: 'ev', e: 'kill', killer: 'p2', victim: 'p4', head: true });
+      api.onEvent({ t: 'ev', e: 'kill', killer: 'host', victim: 'p4', head: false });
+    }
     document.getElementById('toast').classList.remove('on');
     if (scope) { api.switchWeapon(); setTimeout(() => { api.local.aiming = true; api.applyAim(); }, 250); }
   }, 200);

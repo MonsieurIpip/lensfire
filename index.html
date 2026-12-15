@@ -26,6 +26,10 @@
       <g id="i-share" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 7.5 12 3.5l4 4M5 12.5v6a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-6"/></g>
       <g id="i-scan" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="8.6" r="1.9"/><path d="M8.6 17v-2.2a3.4 3.4 0 0 1 6.8 0V17"/></g>
       <g id="i-target" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></g>
+      <g id="i-flag" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 21V4M6 4.5c4-2 6.5 2 11 0v8.5c-4.5 2-7-2-11 0"/></g>
+      <g id="i-hill" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 19.5 9 9l3.5 5 2.5-3.5 6.5 9z"/><path d="M9 9V3.5l3.5 1.5L9 6.5"/></g>
+      <g id="i-arrow" fill="currentColor"><path d="M12 2.5 19 20l-7-4-7 4z"/></g>
+      <g id="i-pin" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></g>
       <g id="i-compass" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></g>
     </defs>
   </svg>
@@ -55,6 +59,8 @@
         <div class="stat wide" id="zone-info">--:--</div>
         <div class="stat"><b id="kill-count">0</b><span id="kill-label">kills</span></div>
       </div>
+      <div id="objective" class="hidden"><svg id="obj-arrow" viewBox="0 0 24 24"><use href="#i-arrow"/></svg><svg id="obj-icon" viewBox="0 0 24 24"><use href="#i-flag"/></svg><span id="obj-text"></span></div>
+      <div id="obj-alert" class="hidden"></div>
       <div id="killfeed"></div>
       <div id="toast"></div>
 
@@ -87,7 +93,7 @@
     <div id="dead-overlay" class="hidden">
       <h1>Éliminé</h1>
       <p id="dead-by"></p>
-      <p class="muted">Tu peux regarder la suite de la partie.</p>
+      <p class="muted" id="dead-note">Tu peux regarder la suite de la partie.</p>
     </div>
     <div id="countdown" class="hidden"><small>Cachez-vous</small><b id="countdown-num">10</b></div>
   </div>
@@ -136,6 +142,7 @@
           <li><b>Visez, touchez l'écran.</b> Téléphone à l'horizontale. Un toucher tire, un appui long tire en rafale avec le fusil. Tête ×2, bras et jambes ×0,6.</li>
           <li><b>Trois armes.</b> Fusil, sniper à lunette et pistolet. Le bouton de visée zoome et resserre le tir.</li>
           <li><b>Survivre.</b> Bouclier, kits de soin (4 s sans tirer), ravitaillement toutes les 90 s. Chaque élimination te rend bouclier, munitions et soin.</li>
+          <li><b>Trois modes.</b> Battle royale (le dernier en vie gagne), Capture du drapeau et Roi de la colline. Dans les deux derniers, on joue en deux équipes et on réapparaît 10 s après avoir été éliminé. Les drapeaux et la colline sont des points GPS posés dans le salon.</li>
           <li><b>GPS et boussole.</b> Dehors, le jeu sait où est chaque joueur et dans quelle direction tu vises. Il s'en sert pour départager deux tenues proches, et pour la zone qui rétrécit.</li>
         </ol>
         <p class="note">Jouez dans un endroit sûr et bien éclairé, loin des routes. Prévenez les gens autour de vous.</p>
@@ -159,6 +166,7 @@
 
         <h3>Joueurs <span id="player-count"></span></h3>
         <ul id="player-list" class="list"></ul>
+        <button id="btn-team" class="btn hidden">Changer d'équipe</button>
         <button id="btn-leave" class="link danger">Quitter le salon</button>
       </div>
 
@@ -171,9 +179,23 @@
         <span class="label">Ou choisis la couleur de ton haut</span>
         <div id="color-grid" class="color-grid"></div>
 
+        <div id="obj-box" class="hidden">
+          <h3>Objectif</h3>
+          <p id="obj-desc" class="note"></p>
+          <button id="btn-point" class="btn"><svg viewBox="0 0 24 24"><use href="#i-pin"/></svg><span id="btn-point-text">Poser ici</span></button>
+          <p id="obj-status" class="note"></p>
+        </div>
+
         <div id="host-settings" class="hidden">
           <h3>Réglages</h3>
           <div class="settings">
+            <label class="field wide"><span>Mode de jeu</span>
+              <select id="set-mode">
+                <option value="br" selected>Battle royale · chacun pour soi</option>
+                <option value="ctf">Capture du drapeau · 2 équipes</option>
+                <option value="koth">Roi de la colline · 2 équipes</option>
+              </select>
+            </label>
             <label class="field"><span>Durée</span>
               <select id="set-duration">
                 <option value="180">3 min</option>
@@ -182,7 +204,7 @@
                 <option value="900">15 min</option>
               </select>
             </label>
-            <label class="field"><span>Zone GPS</span>
+            <label class="field" id="field-zone"><span>Zone GPS</span>
               <select id="set-zone">
                 <option value="0">Aucune</option>
                 <option value="60">60 m</option>

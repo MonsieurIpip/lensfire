@@ -1,11 +1,11 @@
 // Lensfire : interface, boucle de jeu et HUD.
 
-import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION } from './config.js';
+import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ } from './config.js';
 import { PALETTE, css, colorDist, matchPlayer } from './color.js';
 import { unlockAudio, play, buzz } from './audio.js';
 import { initVision, visionReady, detect, hitTest, scanOutfit } from './vision.js';
 import { hostSession, joinSession, normCode } from './net.js';
-import { distanceM, bearingDeg, zoneRadius } from './host.js';
+import { distanceM, bearingDeg, zoneRadius, isTeamMode } from './host.js';
 import { initCompass, getHeading } from './compass.js';
 import { createWeaponView } from './weapon3d.js';
 
@@ -51,11 +51,20 @@ const local = {
   aiming: false, firing: false, healStart: 0,
   bodies: [], fakeBodies: null, lastDetect: 0, lastPos: 0, lastCount: null,
   score: 0, frame: { w: 1280, h: 720 },
+  fakePos: null, fakeHeading: null, // mode démo
 };
 
 const hostNow = () => Date.now() + local.clockOffset;
 const myId = () => (training ? 'me' : session?.id);
 const myPlayer = () => state?.players?.[myId()] || null;
+
+// ---------- Équipes et objectifs ----------
+const teamMode = () => isTeamMode(state);
+const teamCss = (t) => css(TEAMS[t ? 1 : 0].color);
+const teamName = (t) => `Équipe ${TEAMS[t ? 1 : 0].fem}`;
+const isAlly = (pid) => teamMode() && pid !== myId() && state.players[pid]?.team === myPlayer()?.team;
+const herePos = () => myPos || local.fakePos;
+const hereHeading = () => getHeading() ?? local.fakeHeading;
 
 // ---------- Écrans ----------
 const SCREENS = ['home', 'howto', 'lobby', 'scan', 'loading', 'end'];
@@ -217,16 +226,27 @@ function renderLobby() {
     if (close) li.classList.add('warn');
     if (id === myId()) li.classList.add('me');
     const tag = close ? 'Tenue trop proche d\'une autre' : !p.bottom ? 'Tenue à scanner' : p.host ? 'Hôte' : 'Prêt';
-    li.innerHTML = `${outfitHtml(p)}<b>${esc(p.name)}</b>${p.host && tag !== 'Hôte' ? '<span class="muted">hôte</span>' : ''}<span class="tag">${tag}</span>`;
+    const team = teamMode() ? `<span class="team-dot" style="background:${teamCss(p.team)}" title="${teamName(p.team)}"></span>` : '';
+    li.innerHTML = `${team}${outfitHtml(p)}<b>${esc(p.name)}</b>${p.host && tag !== 'Hôte' ? '<span class="muted">hôte</span>' : ''}<span class="tag">${tag}</span>`;
+    li.dataset.team = teamMode() ? p.team : '';
     list.appendChild(li);
   }
+  if (teamMode()) {
+    // Tri par équipe pour lire la composition d'un coup d'œil.
+    [...list.children].sort((a, b) => a.dataset.team - b.dataset.team).forEach((li) => list.appendChild(li));
+  }
+  renderObjectiveLobby();
   const st = state.settings;
   if (session.isHost) {
     $('btn-start').disabled = ids.length < 2;
     $('btn-start').textContent = ids.length < 2 ? 'En attente d\'autres joueurs…' : `Lancer la partie · ${ids.length} joueurs`;
   } else {
-    $('lobby-wait').textContent = `En attente de l'hôte… Partie de ${Math.round(st.duration / 60)} min, ${st.hp} PV, zone ${st.zone ? st.zone + ' m' : 'désactivée'}.`;
+    $('lobby-wait').textContent = teamMode()
+      ? `En attente de l'hôte… ${MODES[st.mode].name}, ${Math.round(st.duration / 60)} min, ${st.hp} PV.`
+      : `En attente de l'hôte… Partie de ${Math.round(st.duration / 60)} min, ${st.hp} PV, zone ${st.zone ? st.zone + ' m' : 'désactivée'}.`;
   }
+  if (session.isHost && $('set-mode').value !== st.mode) $('set-mode').value = st.mode;
+  $('field-zone').classList.toggle('hidden', teamMode());
   // Si l'hôte a enregistré ma tenue (scannée par un autre joueur), je la garde.
   const mine = state.players[myId()];
   if (mine && (mine.color.join() !== me.color.join() || String(mine.bottom) !== String(me.bottom))) {
@@ -235,6 +255,43 @@ function renderLobby() {
   }
   void clash;
 }
+
+// Bloc « Objectif » du salon : règles du mode et pose des points GPS.
+function renderObjectiveLobby() {
+  const mode = state.settings.mode, box = $('obj-box');
+  $('btn-team').classList.toggle('hidden', !teamMode());
+  box.classList.toggle('hidden', !teamMode());
+  if (!teamMode()) return;
+  const mine = state.players[myId()]?.team ?? 0;
+  const pts = state.points || { flags: [null, null], hill: null };
+  const set = (pt) => (pt ? 'posé' : 'automatique');
+  if (mode === 'ctf') {
+    $('obj-desc').textContent = `Va toucher le drapeau adverse (à ${OBJ.flagRadius} m près), ramène-le à ta base pendant que ton drapeau y est. ${OBJ.flagCaptures} captures pour gagner. Éliminé, le porteur lâche le drapeau.`;
+    $('btn-point-text').textContent = `Poser le drapeau ${TEAMS[mine].name} ici`;
+    $('obj-status').innerHTML = [0, 1].map((t) => `<span style="color:${teamCss(t)}">Drapeau ${TEAMS[t].name}</span> : ${set(pts.flags[t])}`).join(' · ');
+  } else {
+    $('obj-desc').textContent = `Tiens la colline (${OBJ.hillRadius} m de rayon) sans adversaire dessus : 1 point par seconde. ${OBJ.hillTarget} points pour gagner. Si les deux équipes y sont, personne ne marque.`;
+    $('btn-point-text').textContent = 'Poser la colline ici';
+    $('obj-status').textContent = `Colline : ${pts.hill ? 'posée' : 'au point de départ de l\'hôte'}`;
+  }
+  if (mode === 'ctf' && (!pts.flags[0] || !pts.flags[1])) $('obj-status').innerHTML += `<br>Sans point posé, les bases sont à ${OBJ.flagSpacing} m au nord et au sud de l'hôte.`;
+}
+
+$('btn-team').onclick = () => {
+  const p = myPlayer(); if (!p) return;
+  session?.send({ t: 'team', team: p.team ? 0 : 1 });
+};
+
+$('btn-point').onclick = async () => {
+  const b = $('btn-point'); b.disabled = true;
+  $('btn-point-text').textContent = 'Position GPS…';
+  const pos = await getPosition();
+  b.disabled = false;
+  if (!pos) { $('lobby-error').textContent = 'GPS indisponible. Autorise la localisation et réessaie dehors.'; renderObjectiveLobby(); return; }
+  $('lobby-error').textContent = '';
+  session?.send({ t: 'point', kind: state.settings.mode === 'ctf' ? 'flag' : 'hill', ...pos });
+  toast('Point GPS enregistré');
+};
 
 $('btn-share').onclick = async () => {
   const url = shareUrl();
@@ -248,6 +305,7 @@ $('btn-share').onclick = async () => {
 for (const [id, key] of [['set-duration', 'duration'], ['set-zone', 'zone'], ['set-hp', 'hp'], ['set-hide', 'hide']]) {
   $(id).onchange = () => session?.game?.setSettings({ [key]: +$(id).value });
 }
+$('set-mode').onchange = () => session?.game?.setSettings({ mode: $('set-mode').value });
 
 function getPosition(timeout = 8000) {
   return new Promise((resolve) => {
@@ -264,14 +322,16 @@ $('btn-start').onclick = async () => {
   if (!session?.isHost) return;
   unlockAudio();
   const g = session.game;
-  g.setSettings({ duration: +$('set-duration').value, zone: +$('set-zone').value, hp: +$('set-hp').value, hide: +$('set-hide').value });
+  g.setSettings({ mode: $('set-mode').value, duration: +$('set-duration').value, zone: +$('set-zone').value, hp: +$('set-hp').value, hide: +$('set-hide').value });
+  const team = isTeamMode(g.s);
   let center = null;
-  if (g.s.settings.zone > 0) {
+  if (team || g.s.settings.zone > 0) {
     $('btn-start').disabled = true; $('btn-start').textContent = 'Position GPS…';
     center = await getPosition();
-    if (!center) $('lobby-error').textContent = 'GPS indisponible : la partie se joue sans zone.';
+    if (!center && !team) $('lobby-error').textContent = 'GPS indisponible : la partie se joue sans zone.';
   }
-  if (!g.start(center)) { $('lobby-error').textContent = 'Il faut au moins 2 joueurs.'; renderLobby(); }
+  const problem = g.startProblem(center);
+  if (problem || !g.start(center)) { $('lobby-error').textContent = problem || 'Impossible de lancer la partie.'; renderLobby(); }
 };
 
 $('btn-leave').onclick = () => { session?.close(); session = null; state = null; show('home'); };
@@ -355,11 +415,39 @@ function onEvent(ev) {
       play('dead'); buzz(600);
       $('dead-by').textContent = ev.killer ? `par ${P[ev.killer]?.name ?? '?'}` : `par ${cause || '?'}`;
     }
+  } else if (ev.e === 'flag') {
+    const myTeam = myPlayer()?.team;
+    const fl = `<span class="v" style="color:${teamCss(ev.team)}">drapeau ${TEAMS[ev.team].name}</span>`;
+    const by = ev.by ? `<span class="k">${nm(ev.by)}</span>` : '';
+    const verb = { take: 'prend le', drop: 'lâche le', capture: 'capture le', return: 'ramène le' }[ev.act];
+    const line = document.createElement('div');
+    line.innerHTML = ev.by ? `${by}<span class="v">${verb}</span>${fl}` : `${fl}<span class="v">retourne à sa base</span>`;
+    $('killfeed').prepend(line); setTimeout(() => line.remove(), 6000);
+    if (ev.act === 'take' && ev.by === id) { toast('Tu as le drapeau ! Ramène-le à ta base.', 3500); play('supply'); buzz([80, 50, 80]); }
+    else if (ev.act === 'take' && ev.team === myTeam) { toast('Ton drapeau a été volé !', 2500); play('beep'); buzz(150); }
+    else if (ev.act === 'capture') {
+      const scorer = 1 - ev.team;
+      toast(`${teamName(scorer)} marque !`, 2500);
+      play(scorer === myTeam ? 'win' : 'dead'); buzz(scorer === myTeam ? [60, 40, 60, 40, 120] : 300);
+    } else if (ev.act === 'return' && ev.team === myTeam) { play('supply'); }
+  } else if (ev.e === 'hill') {
+    const myTeam = myPlayer()?.team;
+    if (ev.contested) { toast('Colline contestée', 1500); play('beep'); }
+    else if (ev.team >= 0) { toast(ev.team === myTeam ? 'Ton équipe tient la colline' : `${teamName(ev.team)} prend la colline`, 1800); play(ev.team === myTeam ? 'supply' : 'beep'); }
+  } else if (ev.e === 'respawn' && ev.id === id) {
+    respawnLocal();
   } else if (ev.e === 'supply') {
     if (myPlayer()?.alive) { addAmmo(RULES.supplyAmmo); play('supply'); toast('Ravitaillement · munitions et 1 kit de soin'); }
   } else if (ev.e === 'heal' && ev.id === id) {
     play('heal');
   }
+}
+
+// Retour en jeu après une élimination (modes à objectif) : chargeurs pleins.
+function respawnLocal() {
+  for (const [k, w] of Object.entries(WEAPONS)) { local.ammo[k] = w.mag; local.reserve[k] = Math.max(local.reserve[k], w.reserve); }
+  local.reloading = false; weaponView?.setReloading(false);
+  renderAmmo(); play('go'); buzz(150); toast('De retour en jeu !', 1500);
 }
 
 function addAmmo(pack) {
@@ -379,6 +467,8 @@ async function startGame() {
   $('killfeed').innerHTML = '';
   $('tap-hint').classList.remove('gone');
   $('dead-overlay').classList.add('hidden');
+  $('dead-note').textContent = 'Tu peux regarder la suite de la partie.';
+  $('countdown').querySelector('small').textContent = teamMode() ? 'Rejoins ta base' : 'Cachez-vous';
   for (const s of SCREENS) $('screen-' + s).classList.add('hidden');
   weaponView ||= createWeaponView($('weapon-canvas'));
   weaponView.setReloading(false);
@@ -512,6 +602,11 @@ function tryFire() {
   if (hit) {
     const head = hit.zone === 'head';
     const dmg = Math.round(w.dmg * HIT_MULT[hit.zone]);
+    if (!training && isAlly(hit.body.playerId)) {
+      toast(`${state.players[hit.body.playerId].name} est ton allié`, 1000);
+      if (local.ammo[k] === 0) startReload();
+      return;
+    }
     if (training) {
       local.score += dmg; $('kill-count').textContent = local.score;
     } else if (hit.body.playerId) {
@@ -568,10 +663,17 @@ function renderHud() {
   if (training) {
     $('alive-count').textContent = ''; $('alive-label').textContent = 'Entraînement';
     $('kill-count').textContent = local.score; $('kill-label').textContent = 'pts';
+  } else if (teamMode()) {
+    const sc = state.score || [0, 0], mine = p.team ? 1 : 0;
+    $('alive-count').innerHTML = `<span style="color:${teamCss(mine)}">${sc[mine]}</span><i>–</i><span style="color:${teamCss(1 - mine)}">${sc[1 - mine]}</span>`;
+    $('alive-label').textContent = `/ ${state.flags ? OBJ.flagCaptures : OBJ.hillTarget}`;
+    $('kill-count').textContent = p.kills; $('kill-label').textContent = p.kills > 1 ? 'kills' : 'kill';
   } else {
     $('alive-count').textContent = Object.values(state.players).filter((q) => q.alive).length; $('alive-label').textContent = 'en vie';
     $('kill-count').textContent = p.kills; $('kill-label').textContent = p.kills > 1 ? 'kills' : 'kill';
   }
+  $('player-tag').style.setProperty('--team', teamMode() ? teamCss(p.team) : 'transparent');
+  document.body.classList.toggle('carrier', !!state.flags?.some((f) => f.carrier === myId()));
   document.body.classList.toggle('dead', !p.alive);
   document.body.classList.toggle('low-hp', p.alive && p.hp <= maxHp * 0.3);
   $('dead-overlay').classList.toggle('hidden', p.alive);
@@ -588,9 +690,13 @@ function renderClock() {
   } else cd.classList.add('hidden');
 
   if (training) { zi.textContent = 'Vise un corps'; return; }
+  renderObjective(now);
   let danger = false, text;
   if (state.phase === 'countdown') text = `Début dans ${fmtTime(state.t0 - now)}`;
-  else if (now >= state.stormAt) { text = 'Tempête · tout le monde perd des PV'; danger = true; }
+  else if (teamMode()) {
+    text = `${MODES[state.settings.mode].short} · ${fmtTime(state.endAt - now)}`;
+    danger = state.endAt - now < 30000;
+  } else if (now >= state.stormAt) { text = 'Tempête · tout le monde perd des PV'; danger = true; }
   else {
     text = fmtTime(state.stormAt - now);
     if (state.zone) {
@@ -603,6 +709,53 @@ function renderClock() {
     }
   }
   zi.textContent = text; zi.classList.toggle('danger', danger);
+  const me_ = myPlayer();
+  if (teamMode() && me_ && !me_.alive) {
+    $('dead-note').textContent = me_.respawnAt ? `Retour en jeu dans ${Math.max(0, Math.ceil((me_.respawnAt - now) / 1000))} s` : '';
+  }
+}
+
+// Bandeau d'objectif : flèche (GPS + boussole) et distance vers le point à rejoindre.
+function objectiveTarget() {
+  const p = myPlayer(), me_ = myId(), P = state.players;
+  if (!p) return null;
+  const mine = p.team ? 1 : 0;
+  if (state.flags) {
+    const own = state.flags[mine], foe = state.flags[1 - mine];
+    let alert = null;
+    if (own.state === 'carried') alert = `${P[own.carrier]?.name ?? '?'} a volé ton drapeau !`;
+    else if (own.state === 'dropped') alert = 'Ton drapeau est au sol : touche-le pour le ramener';
+    if (foe.carrier === me_) {
+      return { pt: own.base, r: OBJ.flagRadius, icon: 'flag', color: teamCss(mine), text: 'Ramène le drapeau à ta base', alert: own.state !== 'base' ? 'Ton drapeau doit être à ta base pour marquer' : null };
+    }
+    if (foe.carrier) return { pt: foe.at, r: OBJ.flagRadius, icon: 'flag', color: teamCss(mine), text: `Escorte ${P[foe.carrier]?.name ?? '?'}`, alert };
+    return { pt: foe.at, r: OBJ.flagRadius, icon: 'flag', color: teamCss(1 - mine), text: foe.state === 'dropped' ? 'Drapeau ennemi au sol' : 'Drapeau ennemi', alert };
+  }
+  if (state.hill) {
+    const h = state.hill;
+    const text = h.contested ? 'Colline contestée' : h.owner < 0 ? 'Colline libre' : h.owner === mine ? 'Colline tenue par ton équipe' : `Colline tenue par l'équipe ${TEAMS[h.owner].fem}`;
+    return { pt: h, r: h.r, icon: 'hill', color: h.owner >= 0 ? teamCss(h.owner) : '#fff', text, alert: null };
+  }
+  return null;
+}
+
+function renderObjective() {
+  const box = $('objective'), al = $('obj-alert');
+  const o = teamMode() && myPlayer()?.alive ? objectiveTarget() : null;
+  box.classList.toggle('hidden', !o);
+  al.classList.toggle('hidden', !o?.alert);
+  if (!o) return;
+  if (o.alert) al.textContent = o.alert;
+  const pos = herePos(), heading = hereHeading();
+  const dist = pos ? distanceM(pos, o.pt) : null;
+  const arrow = $('obj-arrow');
+  const on = dist !== null && dist <= o.r;
+  arrow.classList.toggle('hidden', !pos || heading === null || on);
+  if (pos && heading !== null) arrow.style.transform = `rotate(${bearingDeg(pos, o.pt) - heading}deg)`;
+  $('obj-icon').innerHTML = `<use href="#i-${o.icon}"/>`;
+  box.style.setProperty('--obj', o.color);
+  box.classList.toggle('on', on);
+  $('obj-text').textContent = `${o.text} · ${dist === null ? 'GPS…' : on ? 'sur place' : `${Math.round(dist)} m`}`;
 }
 
 function renderProgress(now) {
@@ -645,7 +798,7 @@ function drawOverlay() {
   octx.font = `700 ${14 / zoom}px system-ui, sans-serif`; octx.textAlign = 'center';
   for (const b of local.bodies) {
     const p = b.playerId && state.players[b.playerId];
-    const col = training ? '#ffb020' : p ? css(p.color) : 'rgba(255,255,255,.55)';
+    const col = training ? '#ffb020' : p ? (teamMode() ? teamCss(p.team) : css(p.color)) : 'rgba(255,255,255,.55)';
     const x0 = b.box.x0 * sc + ox, y0 = b.box.y0 * sc + oy, x1 = b.box.x1 * sc + ox, y1 = b.box.y1 * sc + oy;
     const c = Math.min(22, (x1 - x0) / 3, (y1 - y0) / 3);
     octx.strokeStyle = col; octx.shadowColor = '#000'; octx.shadowBlur = 4;
@@ -655,7 +808,13 @@ function drawOverlay() {
     octx.moveTo(x1, y1 - c); octx.lineTo(x1, y1); octx.lineTo(x1 - c, y1);
     octx.moveTo(x0 + c, y1); octx.lineTo(x0, y1); octx.lineTo(x0, y1 - c);
     octx.stroke();
-    const label = training ? 'Cible' : p ? p.name : '?';
+    const label = training ? 'Cible' : p ? (isAlly(b.playerId) ? `Allié · ${p.name}` : p.name) : '?';
+    if (p && state.flags?.some((f) => f.carrier === b.playerId)) {
+      // Porteur de drapeau : petit fanion au-dessus du cadre.
+      const fx = (x0 + x1) / 2 + 4, fy = y0 - 30 / zoom;
+      octx.fillStyle = teamCss(1 - p.team); octx.fillRect(fx, fy - 12 / zoom, 14 / zoom, 9 / zoom);
+      octx.fillStyle = '#fff'; octx.fillRect(fx - 2 / zoom, fy - 12 / zoom, 2 / zoom, 18 / zoom);
+    }
     octx.fillStyle = col; octx.fillText(label, (x0 + x1) / 2, y0 - 8 / zoom);
     octx.shadowBlur = 0;
   }
@@ -677,10 +836,14 @@ function loop(now) {
   // Cible sous le viseur
   const aim = hitTest(local.bodies, local.frame.w / 2, local.frame.h / 2);
   const tp = aim?.body.playerId && state.players[aim.body.playerId];
-  $('crosshair').classList.toggle('on-target', !!aim && (training || !!tp));
+  const ally = !training && tp && isAlly(aim.body.playerId);
+  $('crosshair').classList.toggle('on-target', !!aim && (training || !!tp) && !ally);
+  $('crosshair').classList.toggle('on-ally', !!ally);
   const label = $('target-label');
-  if (aim && (training || tp)) { label.textContent = training ? 'Cible' : tp.name; label.style.color = training ? '#ffb020' : css(tp.color); }
-  else label.textContent = '';
+  if (aim && (training || tp)) {
+    label.textContent = training ? 'Cible' : ally ? `Allié · ${tp.name}` : tp.name;
+    label.style.color = training ? '#ffb020' : teamMode() ? teamCss(tp.team) : css(tp.color);
+  } else label.textContent = '';
 
   if (local.firing && WEAPONS[local.weapon].auto) tryFire();
   if (local.reloading && now >= local.reloadUntil) finishReload();
@@ -696,6 +859,7 @@ function loop(now) {
 
 // ---------- Fin de partie ----------
 function showEnd() {
+  if (teamMode()) { showTeamEnd(); return; }
   leaveGame();
   const id = myId(), win = state.winner === id;
   const t = $('end-title'); t.textContent = win ? 'Victoire' : 'Défaite'; t.classList.toggle('win', win);
@@ -703,6 +867,26 @@ function showEnd() {
   play(win ? 'win' : 'dead');
   const rows = Object.entries(state.players).sort((a, b) => (a[1].place || 99) - (b[1].place || 99));
   $('end-ranking').innerHTML = rows.map(([pid, p]) => `<li class="${pid === id ? 'me' : ''}"><span class="place">${p.place || '-'}</span>${outfitHtml(p)}<b>${esc(p.name)}</b><span class="tag">${p.kills} kill${p.kills > 1 ? 's' : ''} · ${p.dmg} dégâts</span></li>`).join('');
+  $('btn-again').disabled = !session?.isHost;
+  $('btn-again').textContent = session?.isHost ? 'Retour au salon' : 'En attente de l\'hôte…';
+  show('end');
+}
+
+function showTeamEnd() {
+  leaveGame();
+  const id = myId(), mine = myPlayer()?.team ? 1 : 0, wt = state.winTeam, sc = state.score || [0, 0];
+  const draw = wt === -1 || wt === null || wt === undefined, win = !draw && wt === mine;
+  const t = $('end-title'); t.textContent = draw ? 'Égalité' : win ? 'Victoire' : 'Défaite'; t.classList.toggle('win', win);
+  const hi = Math.max(sc[0], sc[1]), lo = Math.min(sc[0], sc[1]);
+  $('end-sub').textContent = draw ? `${MODES[state.settings.mode].name} · ${sc[0]} partout.` : `${MODES[state.settings.mode].name} · l'${teamName(wt).toLowerCase()} gagne ${hi} à ${lo}.`;
+  play(win ? 'win' : 'dead');
+  const ctf = !!state.flags;
+  const obj = (p) => (ctf ? p.caps : p.hillTime);
+  const rows = Object.entries(state.players).sort((a, b) => (a[1].team === wt ? -1 : 0) - (b[1].team === wt ? -1 : 0) || a[1].team - b[1].team || obj(b[1]) - obj(a[1]) || b[1].kills - a[1].kills);
+  $('end-ranking').innerHTML = rows.map(([pid, p]) => {
+    const o = ctf ? `${p.caps} capture${p.caps > 1 ? 's' : ''}` : `${p.hillTime} s sur la colline`;
+    return `<li class="${pid === id ? 'me' : ''}"><span class="team-dot" style="background:${teamCss(p.team)}"></span>${outfitHtml(p)}<b>${esc(p.name)}</b><span class="tag">${o} · ${p.kills} kill${p.kills > 1 ? 's' : ''} · ${p.dmg} dégâts</span></li>`;
+  }).join('');
   $('btn-again').disabled = !session?.isHost;
   $('btn-again').textContent = session?.isHost ? 'Retour au salon' : 'En attente de l\'hôte…';
   show('end');
