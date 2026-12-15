@@ -41,7 +41,8 @@ Pour essayer seul, le **mode entraînement** compte n'importe quel corps visible
 
 ## Fonctionnalités
 
-- **Détection des corps en temps réel** avec la caméra arrière, jusqu'à 5 personnes à l'écran.
+- **Détection des corps en temps réel** avec la caméra arrière (MediaPipe Pose), jusqu'à 5 personnes à l'écran, avec suivi d'une image à l'autre.
+- **Détection à longue portée en visée** : quand tu vises, le jeu analyse le centre de l'image agrandi.
 - **Tir au toucher** : touche l'écran n'importe où pour tirer, reste appuyé pour le tir automatique.
 - **Armes en 3D** à la première personne, avec recul, flash de bouche, visée et animation de rechargement.
 - **Reconnaissance des joueurs par la tenue** : scan du haut et du bas avec la caméra.
@@ -125,6 +126,14 @@ vendor/               Bibliothèques et modèle de détection embarqués
 
 **Détection des corps.** [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) tourne dans le navigateur (WebAssembly + GPU) et renvoie 33 points par personne. `vision.js` en tire des formes simples : un cercle pour la tête, une capsule pour le torse, des segments pour les membres. Un tir touche si le point visé tombe dans l'une de ces formes. Aucune image ne quitte le téléphone.
 
+Trois mécanismes rendent la détection plus fiable :
+
+- *Deux modèles.* Le jeu démarre avec le modèle « full », plus précis de loin et de profil. Il mesure le temps d'analyse et bascule tout seul sur le modèle « lite », plus rapide, si le téléphone ne suit pas.
+- *Suivi.* Chaque corps est suivi d'une image à l'autre. S'il est perdu un court instant (jusqu'à 0,35 s), il reste visible et touchable, et l'identité du joueur est décidée par un vote sur plusieurs images au lieu d'une seule.
+- *Zoom en visée.* Quand tu vises, seul le centre de l'image est analysé, agrandi. Un joueur lointain occupe ainsi plus de place et est détecté de plus loin, surtout à la lunette du sniper.
+
+Les seuils sont dans `DETECTION` (`js/config.js`).
+
 **Qui ai-je touché ?** Deux indices sont combinés.
 
 1. *La tenue.* Pendant le scan, la détection du corps repère le torse et les cuisses du joueur visé, et le jeu enregistre la couleur moyenne du haut et du bas. En partie, il relève la tenue de chaque corps détecté et la compare à celles des joueurs. La comparaison porte surtout sur la teinte, pour rester stable entre l'ombre et le soleil, et le haut compte plus que le bas.
@@ -164,7 +173,7 @@ Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_O
 - **Impossible de rejoindre la partie.** Les connexions directes entre téléphones passent mal sur certains réseaux mobiles (4G/5G) et Wi-Fi d'entreprise ou d'école. Le plus fiable est d'être tous sur le même Wi-Fi ou sur le partage de connexion d'un des joueurs. Pour jouer partout, ajoute un serveur TURN dans `ICE_SERVERS` (`js/config.js`).
 - **« Joueur non reconnu ».** Les tenues sont trop proches ou la lumière trop faible. Scannez les tenues sur le lieu de la partie, dans la même lumière. Évitez deux joueurs en noir, gris ou blanc. Le salon signale les tenues trop proches.
 - **Boussole.** Elle est sensible au métal et aux aimants (coques, voitures) et moins fiable sur iPhone tenu à l'horizontale. Quand le GPS et la boussole sont actifs, une petite icône de boussole apparaît à côté de ton pseudo en jeu. Sinon, seule la tenue est utilisée.
-- **Portée.** La détection fonctionne bien jusqu'à 8 à 10 mètres environ, moins dans la pénombre. La lunette du sniper est un zoom numérique : elle aide à viser, pas à détecter plus loin.
+- **Portée.** Sans viser, la détection fonctionne bien jusqu'à une dizaine de mètres, moins dans la pénombre. En visée, et surtout à la lunette, elle porte nettement plus loin parce que le jeu analyse le centre de l'image agrandi. La portée réelle dépend de la caméra et de la lumière.
 - **L'hôte doit rester dans la partie.** Si son téléphone se verrouille ou quitte la page, la partie s'arrête pour tout le monde.
 - **GPS.** La précision est de 5 à 15 m en extérieur et mauvaise en intérieur : désactive la zone pour jouer dedans. En intérieur, la reconnaissance repose sur la tenue seule.
 - **Triche.** Le jeu fait confiance aux téléphones des joueurs. C'est fait pour jouer entre amis.

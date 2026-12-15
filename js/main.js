@@ -3,7 +3,7 @@
 import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION } from './config.js';
 import { PALETTE, css, colorDist, matchPlayer } from './color.js';
 import { unlockAudio, play, buzz } from './audio.js';
-import { initVision, visionReady, detect, hitTest, scanOutfit } from './vision.js';
+import { initVision, visionReady, detect, hitTest, scanOutfit, voteIdentity } from './vision.js';
 import { hostSession, joinSession, normCode } from './net.js';
 import { distanceM, bearingDeg, zoneRadius } from './host.js';
 import { initCompass, getHeading } from './compass.js';
@@ -629,7 +629,10 @@ function identify(bodies) {
     if (b.fixedId !== undefined) { b.playerId = b.fixedId; continue; }
     // Direction dans laquelle on voit ce corps : cap de la caméra + décalage dans l'image.
     const aim = located ? (heading + (((b.sh.x + b.hip.x) / 2) / local.frame.w - 0.5) * CAMERA_HFOV + 360) % 360 : null;
-    b.playerId = matchPlayer(b, cands, COLOR_MATCH_MAX, aim)?.id ?? null;
+    // Corps perdu de vue depuis un instant : on garde l'identité déjà votée.
+    const seen = b.stale ? null : matchPlayer(b, cands, COLOR_MATCH_MAX, aim)?.id ?? null;
+    const voted = voteIdentity(b, seen);
+    b.playerId = voted && state.players[voted]?.alive ? voted : seen;
   }
 }
 
@@ -671,7 +674,7 @@ function loop(now) {
   } else if (visionReady() && video.readyState >= 2 && now - local.lastDetect >= 40) {
     local.lastDetect = now;
     local.frame = { w: video.videoWidth, h: video.videoHeight };
-    local.bodies = detect(video); identify(local.bodies);
+    local.bodies = detect(video, local.aiming ? WEAPONS[local.weapon].zoom : 1); identify(local.bodies);
   }
 
   // Cible sous le viseur

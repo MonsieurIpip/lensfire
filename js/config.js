@@ -13,7 +13,20 @@ export const ICE_SERVERS = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
-export const MODEL_URL = new URL('../vendor/models/pose_landmarker_lite.task', import.meta.url).href;
+// Deux modèles MediaPipe Pose : « full » est plus précis (meilleur de loin et de
+// profil), « lite » est plus rapide. Le jeu démarre en « full » et bascule tout
+// seul en « lite » si le téléphone ne suit pas.
+export const MODELS = {
+  full: new URL('../vendor/models/pose_landmarker_full.task', import.meta.url).href,
+  lite: new URL('../vendor/models/pose_landmarker_lite.task', import.meta.url).href,
+};
+export const DETECTION = {
+  slowMs: 95,        // au-delà de ce temps moyen par image, on passe au modèle lite
+  slowFrames: 25,    // nombre d'images mesurées avant de décider
+  minConfidence: 0.4,
+  keepMs: 350,       // durée pendant laquelle un corps perdu reste affiché
+  zoomFrom: 1.25,    // en visée, on analyse seulement le centre de l'image
+};
 export const WASM_URL = new URL('../vendor/tasks-vision/wasm', import.meta.url).href;
 
 export const MAX_PLAYERS = 10;
