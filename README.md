@@ -10,7 +10,9 @@
 
 Lensfire est un jeu de tir en réalité augmentée qui se joue **dans le navigateur du téléphone**, tenu à l'horizontale. Pas d'application à installer, pas de compte, pas de serveur : tu partages un lien, tes amis l'ouvrent, et la partie commence.
 
-**▶ Jouer : https://monsieuripip.github.io/lensfire/**
+## ▶ [Jouer maintenant : monsieuripip.github.io/lensfire](https://monsieuripip.github.io/lensfire/)
+
+À ouvrir sur téléphone, dans Chrome (Android) ou Safari (iPhone).
 
 ## Sommaire
 
