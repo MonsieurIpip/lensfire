@@ -65,6 +65,7 @@ export function runDemo(mode, api) {
 
   if (mode === 'lobby') {
     api.enterLobby(); api.onState(state);
+    if (location.hostname === 'localhost') document.getElementById('share-url').textContent = 'https://monsieuripip.github.io/lensfire/?room=K7XQ2';
     setTimeout(() => { document.getElementById('lobby-error').textContent = ''; }, 300);
     return;
   }
