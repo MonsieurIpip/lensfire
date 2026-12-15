@@ -65,6 +65,9 @@ export function buildBody(lm, w, h) {
   const limbs = [];
   for (const [a, b] of LIMBS) if (p[a].v >= VIS && p[b].v >= VIS) limbs.push([p[a], p[b]]);
 
+  const thighs = [];
+  for (const [a, b] of [[23, 25], [24, 26]]) if (p[a].v >= VIS && p[b].v >= VIS) thighs.push([p[a], p[b]]);
+
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const q of p) {
     if (q.v < VIS) continue;
@@ -73,7 +76,7 @@ export function buildBody(lm, w, h) {
   if (head) { y0 = Math.min(y0, head.y - head.r * 1.2); }
   x0 = Math.min(x0, sh.x - torsoR); x1 = Math.max(x1, sh.x + torsoR);
   y1 = Math.max(y1, hip.y);
-  return { sh, hip, torsoLen, torsoR, head, limbs, limbR: torsoLen * 0.13, box: { x0, y0, x1, y1 }, color: null, playerId: null };
+  return { sh, hip, torsoLen, torsoR, head, limbs, thighs, limbR: torsoLen * 0.13, box: { x0, y0, x1, y1 }, color: null, bottom: null, playerId: null };
 }
 
 function distSeg(px, py, a, b) {
@@ -101,22 +104,32 @@ export function hitTest(bodies, x, y) {
   return best;
 }
 
-// Couleur moyenne du haut du corps, lue dans une copie réduite de l'image.
-function torsoColor(body, img, w, h) {
-  const k = sample.width / w;
-  let r = 0, g = 0, b = 0, n = 0;
-  const ax = body.hip.x - body.sh.x, ay = body.hip.y - body.sh.y;
-  const nx = -ay / body.torsoLen, ny = ax / body.torsoLen;
-  for (let t = 0.15; t <= 0.7; t += 0.11) {
+// Couleur moyenne le long d'un segment (a -> b), sur une bande de demi-largeur r,
+// lue dans une copie réduite de l'image. acc cumule plusieurs segments.
+function sampleSegment(acc, a, b, r, t0, t1, img, k) {
+  const ax = b.x - a.x, ay = b.y - a.y, len = Math.hypot(ax, ay) || 1;
+  const nx = -ay / len, ny = ax / len;
+  for (let t = t0; t <= t1 + 1e-6; t += (t1 - t0) / 5) {
     for (let s = -0.5; s <= 0.5; s += 0.25) {
-      const x = Math.round((body.sh.x + ax * t + nx * s * body.torsoR) * k);
-      const y = Math.round((body.sh.y + ay * t + ny * s * body.torsoR) * k);
+      const x = Math.round((a.x + ax * t + nx * s * r) * k);
+      const y = Math.round((a.y + ay * t + ny * s * r) * k);
       if (x < 0 || y < 0 || x >= sample.width || y >= sample.height) continue;
       const i = (y * sample.width + x) * 4;
-      r += img[i]; g += img[i + 1]; b += img[i + 2]; n++;
+      acc[0] += img[i]; acc[1] += img[i + 1]; acc[2] += img[i + 2]; acc[3]++;
     }
   }
-  return n ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : null;
+}
+const mean = (acc) => (acc[3] ? [Math.round(acc[0] / acc[3]), Math.round(acc[1] / acc[3]), Math.round(acc[2] / acc[3])] : null);
+
+// Relève la tenue d'un corps : couleur du haut (torse) et du bas (cuisses).
+function readOutfit(body, img, w) {
+  const k = sample.width / w;
+  const top = [0, 0, 0, 0];
+  sampleSegment(top, body.sh, body.hip, body.torsoR, 0.15, 0.7, img, k);
+  body.color = mean(top);
+  const bot = [0, 0, 0, 0];
+  for (const [a, b] of body.thighs) sampleSegment(bot, a, b, body.limbR * 1.2, 0.25, 0.85, img, k);
+  body.bottom = mean(bot);
 }
 
 // Analyse une image de la vidéo. Renvoie la liste des corps visibles.
@@ -138,22 +151,15 @@ export function detect(video) {
     if (sample.width !== sw || sample.height !== sh) { sample.width = sw; sample.height = sh; }
     sctx.drawImage(video, 0, 0, sw, sh);
     const img = sctx.getImageData(0, 0, sw, sh).data;
-    for (const b of bodies) b.color = torsoColor(b, img, w, h);
+    for (const b of bodies) readOutfit(b, img, w);
   }
   return bodies;
 }
 
-// Couleur moyenne du carré central d'une vidéo (scan du t-shirt).
-export function centerColor(video, frac = 0.12) {
-  const w = video.videoWidth, h = video.videoHeight;
-  if (!w || !h) return null;
-  const c = document.createElement('canvas'); c.width = 24; c.height = 24;
-  const x = c.getContext('2d');
-  const s = Math.min(w, h) * frac;
-  x.drawImage(video, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 24, 24);
-  const d = x.getImageData(0, 0, 24, 24).data;
-  let r = 0, g = 0, b = 0;
-  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-  const n = d.length / 4;
-  return [Math.round(r / n), Math.round(g / n), Math.round(b / n)];
+// Scan d'une tenue : renvoie { top, bottom } du corps le plus proche, ou null.
+export function scanOutfit(video) {
+  const bodies = detect(video);
+  if (!bodies.length) return null;
+  const b = bodies.reduce((m, c) => (c.torsoLen > m.torsoLen ? c : m));
+  return b.color ? { top: b.color, bottom: b.bottom } : null;
 }

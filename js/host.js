@@ -10,6 +10,15 @@ export function distanceM(a, b) {
   return 2 * R * Math.asin(Math.sqrt(x));
 }
 
+// Direction de a vers b, en degrés depuis le nord (sens horaire).
+export function bearingDeg(a, b) {
+  const rad = Math.PI / 180;
+  const dLon = (b.lon - a.lon) * rad;
+  const y = Math.sin(dLon) * Math.cos(b.lat * rad);
+  const x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) - Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos(dLon);
+  return (Math.atan2(y, x) / rad + 360) % 360;
+}
+
 export function zoneRadius(s, now) {
   if (!s.zone) return Infinity;
   const k = Math.max(0, Math.min(1, (now - s.t0) / (s.settings.duration * 1000)));
@@ -17,7 +26,8 @@ export function zoneRadius(s, now) {
 }
 
 const clean = (v, max) => String(v ?? '').replace(/[<>]/g, '').trim().slice(0, max);
-const cleanColor = (c) => (Array.isArray(c) && c.length === 3 ? c.map((n) => Math.max(0, Math.min(255, Math.round(+n) || 0))) : [200, 200, 200]);
+const isColor = (c) => Array.isArray(c) && c.length === 3;
+const cleanColor = (c) => (isColor(c) ? c.map((n) => Math.max(0, Math.min(255, Math.round(+n) || 0))) : [200, 200, 200]);
 
 export class HostGame {
   // out(msg, toId) : envoie à un joueur, ou à tous si toId est absent.
@@ -26,7 +36,7 @@ export class HostGame {
     this.s = {
       phase: 'lobby',
       settings: { duration: 300, zone: 150, hp: 100, hide: 20 },
-      players: {}, t0: 0, stormAt: 0, zone: null, winner: null, now: Date.now(),
+      players: {}, pos: {}, t0: 0, stormAt: 0, zone: null, winner: null, now: Date.now(),
     };
     this.pos = {};
     this.seen = {};
@@ -36,7 +46,7 @@ export class HostGame {
 
   destroy() { clearInterval(this.timer); }
 
-  push() { this.s.now = Date.now(); this.out({ t: 'state', s: this.s }); }
+  push() { this.s.now = Date.now(); this.s.pos = this.pos; this.out({ t: 'state', s: this.s }); }
   ev(e) { this.out({ t: 'ev', ...e }); }
 
   join(id, name, color, isHost = false) {
@@ -44,7 +54,7 @@ export class HostGame {
     if (this.s.phase !== 'lobby') { this.out({ t: 'reject', reason: 'La partie a déjà commencé.' }, id); return false; }
     if (Object.keys(this.s.players).length >= MAX_PLAYERS) { this.out({ t: 'reject', reason: 'La partie est pleine.' }, id); return false; }
     this.s.players[id] = {
-      name: clean(name, 14) || 'Joueur', color: cleanColor(color), host: isHost,
+      name: clean(name, 14) || 'Joueur', color: cleanColor(color), bottom: null, host: isHost,
       hp: this.s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0,
     };
     this.seen[id] = Date.now();
@@ -73,8 +83,17 @@ export class HostGame {
     this.seen[id] = Date.now();
     switch (m.t) {
       case 'color':
-        if (this.s.phase === 'lobby') { p.color = cleanColor(m.color); this.push(); }
+        if (this.s.phase === 'lobby') { p.color = cleanColor(m.color); p.bottom = null; this.push(); }
         break;
+      case 'outfit': {
+        // Tenue scannée (haut + bas). Un joueur peut scanner la tenue d'un autre.
+        const target = this.s.players[m.target] || p;
+        if (this.s.phase === 'lobby' && isColor(m.top)) {
+          target.color = cleanColor(m.top); target.bottom = isColor(m.bottom) ? cleanColor(m.bottom) : null;
+          this.push();
+        }
+        break;
+      }
       case 'name':
         if (this.s.phase === 'lobby') { p.name = clean(m.name, 14) || p.name; this.push(); }
         break;

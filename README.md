@@ -2,7 +2,7 @@
   <img src="assets/icon.svg" width="96" alt="">
 </p>
 <h1 align="center">LENSFIRE</h1>
-<p align="center"><b>Le battle royale dans la vraie vie.</b><br>Ton téléphone est ton arme, la caméra reconnaît les corps de tes potes.</p>
+<p align="center"><b>Le battle royale dans la vraie vie.</b><br>Ton téléphone est ton arme, la caméra reconnaît les corps de tes amis.</p>
 
 <p align="center">
   <img src="docs/hud.png" width="820" alt="Vue de jeu : la caméra détecte les joueurs, l'arme est visible à l'écran">
@@ -30,10 +30,10 @@ Lensfire est un jeu de tir en réalité augmentée qui se joue **dans le navigat
 
 ## Comment on joue
 
-1. **Chacun porte un haut d'une couleur différente** (rouge, bleu, jaune, vert…). C'est la couleur du torse qui permet au jeu de savoir *qui* tu viens de toucher.
+1. **Chacun vient avec une tenue reconnaissable.** Le jeu identifie chaque joueur à sa tenue (haut et bas), aidé par le GPS et la boussole. Des hauts de couleurs bien différentes donnent le meilleur résultat.
 2. Un joueur ouvre le jeu, entre son pseudo et touche **Créer une partie**. Il obtient un code à 5 caractères et un bouton **Partager le lien**.
 3. Les autres ouvrent le lien (ou tapent le code) et arrivent dans le salon.
-4. Dans le salon, chacun choisit sa couleur dans la palette ou, mieux, touche **Scanner mon t-shirt** pour relever la vraie couleur avec la caméra.
+4. Dans le salon, touche **Scanner une tenue**, vise un joueur de la tête aux genoux, choisis son nom et valide. Faites-le pour chaque joueur. À défaut, chacun peut choisir la couleur de son haut dans la palette.
 5. L'hôte règle la partie (durée, zone, points de vie, temps pour se cacher) et la lance.
 6. Tout le monde se disperse pendant le compte à rebours, puis c'est parti : **vise un corps, touche l'écran pour tirer**. Le dernier en vie gagne.
 
@@ -43,9 +43,11 @@ Pour essayer seul, le **mode entraînement** compte n'importe quel corps visible
 
 - **Détection des corps en temps réel** avec la caméra arrière, jusqu'à 5 personnes à l'écran.
 - **Tir au toucher** : touche l'écran n'importe où pour tirer, reste appuyé pour le tir automatique.
-- **Arme visible à l'écran** en vue à la première personne, avec recul, flash de bouche et animation de rechargement.
+- **Armes en 3D** à la première personne, avec recul, flash de bouche, visée et animation de rechargement.
+- **Reconnaissance des joueurs par la tenue** : scan du haut et du bas avec la caméra.
+- **GPS et boussole** : en extérieur, le jeu sait où se trouve chaque joueur et dans quelle direction tu vises, ce qui départage deux tenues proches.
 - **Zones de dégâts** : tête ×2, torse ×1, bras et jambes ×0,6.
-- **Trois armes** : fusil d'assaut, sniper avec lunette et zoom, pistolet aux munitions illimitées.
+- **Trois armes** : fusil, sniper avec lunette et zoom, pistolet aux munitions illimitées.
 - **Visée** : un bouton pour zoomer et réduire la dispersion.
 - **Bouclier et points de vie**, avec des **kits de soin** (4 secondes sans tirer).
 - **Récompenses d'élimination** : bouclier, munitions et kit de soin.
@@ -67,7 +69,7 @@ Pour essayer seul, le **mode entraînement** compte n'importe quel corps visible
 | --- | --- |
 | <img src="docs/scope.png" alt="Visée à la lunette"> | <img src="docs/end.png" alt="Classement de fin de partie"> |
 
-Les captures de jeu viennent du mode démo (`?demo=hud`), qui remplace la caméra par un décor dessiné.
+Les captures de jeu viennent du mode démo (`?demo=hud`), qui remplace la caméra par un décor dessiné. Les armes sont les vrais modèles 3D du jeu.
 
 ## Armes et règles
 
@@ -109,23 +111,32 @@ index.html            Tous les écrans (accueil, salon, jeu, fin)
 css/style.css         Styles et animations
 js/main.js            Interface, boucle de jeu, HUD, tir
 js/vision.js          Détection des corps et test de visée
-js/color.js           Reconnaissance des joueurs par la couleur
+js/color.js           Reconnaissance des joueurs (tenue + GPS)
+js/compass.js         Boussole : direction visée par la caméra
+js/weapon3d.js        Arme en 3D à la première personne
 js/host.js            Règles de la partie (tourne chez l'hôte)
 js/net.js             Connexions pair-à-pair
 js/audio.js           Effets sonores synthétisés
 js/config.js          Tous les réglages : armes, dégâts, règles
 js/demo.js            Mode démo sans caméra
-assets/               Icône et dessins des armes (SVG)
+assets/               Icône et modèles 3D des armes (glTF)
 vendor/               Bibliothèques et modèle de détection embarqués
 ```
 
 **Détection des corps.** [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) tourne dans le navigateur (WebAssembly + GPU) et renvoie 33 points par personne. `vision.js` en tire des formes simples : un cercle pour la tête, une capsule pour le torse, des segments pour les membres. Un tir touche si le point visé tombe dans l'une de ces formes. Aucune image ne quitte le téléphone.
 
-**Qui ai-je touché ?** Le jeu lit la couleur moyenne du torse de chaque corps détecté et la compare aux couleurs déclarées par les joueurs. La comparaison se fait surtout sur la teinte, pour rester stable entre l'ombre et le soleil. À deux joueurs, tout corps visé est considéré comme l'adversaire.
+**Qui ai-je touché ?** Deux indices sont combinés.
+
+1. *La tenue.* Pendant le scan, la détection du corps repère le torse et les cuisses du joueur visé, et le jeu enregistre la couleur moyenne du haut et du bas. En partie, il relève la tenue de chaque corps détecté et la compare à celles des joueurs. La comparaison porte surtout sur la teinte, pour rester stable entre l'ombre et le soleil, et le haut compte plus que le bas.
+2. *Le GPS et la boussole.* Chaque téléphone connaît sa position et la direction de sa caméra. Quand tu vises un corps, le jeu calcule dans quelle direction il se trouve et regarde quels joueurs sont réellement par là. Un joueur situé dans la bonne direction gagne un bonus, un joueur situé ailleurs prend une pénalité. Cet indice n'est utilisé qu'à plus de 6 mètres, car en dessous l'erreur du GPS est trop grande.
+
+La tenue décide, le GPS départage. À deux joueurs, tout corps visé est considéré comme l'adversaire.
+
+**Armes 3D.** Les armes sont des modèles glTF affichés avec [three.js](https://threejs.org/) dans un calque transparent au-dessus de la caméra.
 
 **Multijoueur sans serveur.** Les téléphones se parlent directement en WebRTC grâce à [PeerJS](https://peerjs.com/). Le téléphone de l'hôte fait autorité : il reçoit les tirs, calcule les dégâts, gère la zone et diffuse l'état de la partie chaque seconde. Seule la mise en relation initiale passe par le serveur public gratuit de PeerJS.
 
-**Zone.** Chaque téléphone envoie sa position GPS à l'hôte toutes les 2 secondes pendant la partie. Les positions ne sont pas partagées avec les autres joueurs ni enregistrées.
+**Positions.** Pendant la partie, chaque téléphone envoie sa position GPS à l'hôte toutes les 2 secondes. L'hôte s'en sert pour la zone et la redistribue aux téléphones des joueurs pour la reconnaissance. Les positions ne sont jamais affichées, ne sortent pas de la partie et ne sont pas enregistrées.
 
 ## Lancer le projet en local
 
@@ -145,16 +156,17 @@ Le mode démo permet de travailler l'interface sans caméra ni réseau : `?demo=
 
 Tout l'équilibrage est dans [`js/config.js`](js/config.js) : dégâts, chargeurs, cadence, dispersion et zoom de chaque arme, multiplicateurs tête/torse/membres, soins, récompenses, vitesse de la zone et de la tempête, tolérance de reconnaissance des couleurs (`COLOR_MATCH_MAX`).
 
-Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_ORDER`, un dessin SVG dans `assets/` et un son dans `js/audio.js`.
+Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_ORDER`, un modèle `.glb` dans `assets/models/` (déclaré dans `js/weapon3d.js`) et un son dans `js/audio.js`.
 
 ## Limites connues et dépannage
 
 - **La caméra ne démarre pas.** Il faut ouvrir le jeu en HTTPS, dans Chrome (Android) ou Safari (iPhone), et autoriser la caméra. Les navigateurs intégrés à Instagram, Snapchat ou Messenger bloquent souvent la caméra : ouvre le lien dans le vrai navigateur.
 - **Impossible de rejoindre la partie.** Les connexions directes entre téléphones passent mal sur certains réseaux mobiles (4G/5G) et Wi-Fi d'entreprise ou d'école. Le plus fiable est d'être tous sur le même Wi-Fi ou sur le partage de connexion d'un des joueurs. Pour jouer partout, ajoute un serveur TURN dans `ICE_SERVERS` (`js/config.js`).
-- **« Joueur non reconnu ».** Les couleurs sont trop proches ou la lumière trop faible. Choisissez des hauts bien distincts, unis, et scannez-les dans les conditions de jeu. Évitez deux joueurs en noir, gris ou blanc.
+- **« Joueur non reconnu ».** Les tenues sont trop proches ou la lumière trop faible. Scannez les tenues sur le lieu de la partie, dans la même lumière. Évitez deux joueurs en noir, gris ou blanc. Le salon signale les tenues trop proches.
+- **Boussole.** Elle est sensible au métal et aux aimants (coques, voitures) et moins fiable sur iPhone tenu à l'horizontale. Quand le GPS et la boussole sont actifs, une petite icône de boussole apparaît à côté de ton pseudo en jeu. Sinon, seule la tenue est utilisée.
 - **Portée.** La détection fonctionne bien jusqu'à 8 à 10 mètres environ, moins dans la pénombre. La lunette du sniper est un zoom numérique : elle aide à viser, pas à détecter plus loin.
 - **L'hôte doit rester dans la partie.** Si son téléphone se verrouille ou quitte la page, la partie s'arrête pour tout le monde.
-- **GPS.** La précision est de 5 à 15 m en extérieur et mauvaise en intérieur : désactive la zone pour jouer dedans.
+- **GPS.** La précision est de 5 à 15 m en extérieur et mauvaise en intérieur : désactive la zone pour jouer dedans. En intérieur, la reconnaissance repose sur la tenue seule.
 - **Triche.** Le jeu fait confiance aux téléphones des joueurs. C'est fait pour jouer entre amis.
 - **iPhone.** Pas de plein écran ni de vibrations dans Safari. « Ajouter à l'écran d'accueil » donne une vue plus immersive.
 - **Batterie.** Caméra, détection et GPS consomment beaucoup. Prévoyez de la charge.
@@ -167,4 +179,9 @@ Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_O
 
 ## Licence
 
-[MIT](LICENSE). Bibliothèques embarquées : MediaPipe Tasks Vision (Apache 2.0) et PeerJS (MIT), voir le dossier `vendor/`.
+[MIT](LICENSE).
+
+Contenus tiers embarqués :
+
+- [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) (Apache 2.0), [PeerJS](https://github.com/peers/peerjs) (MIT) et [three.js](https://github.com/mrdoob/three.js) (MIT), dans `vendor/`.
+- Modèles 3D des armes : [Blaster Kit](https://kenney.nl/assets/blaster-kit) de Kenney, domaine public (CC0), dans `assets/models/`.

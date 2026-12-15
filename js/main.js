@@ -1,11 +1,13 @@
 // Lensfire : interface, boucle de jeu et HUD.
 
 import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION } from './config.js';
-import { PALETTE, css, colorDist, matchColor } from './color.js';
+import { PALETTE, css, colorDist, matchPlayer } from './color.js';
 import { unlockAudio, play, buzz } from './audio.js';
-import { initVision, visionReady, detect, hitTest, centerColor } from './vision.js';
+import { initVision, visionReady, detect, hitTest, scanOutfit } from './vision.js';
 import { hostSession, joinSession, normCode } from './net.js';
-import { distanceM, zoneRadius } from './host.js';
+import { distanceM, bearingDeg, zoneRadius } from './host.js';
+import { initCompass, getHeading } from './compass.js';
+import { createWeaponView } from './weapon3d.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -24,7 +26,14 @@ const store = {
 const me = {
   name: store.get('name', ''),
   color: store.get('color', PALETTE[Math.floor(Math.random() * PALETTE.length)].rgb),
+  bottom: store.get('bottom', null),
 };
+
+// Champ de vision horizontal approximatif de la caméra arrière (degrés).
+const CAMERA_HFOV = 65;
+
+const outfitHtml = (p, cls = '') => `<span class="outfit ${cls}"><i style="background:${css(p.color)}"></i><i ${p.bottom ? `style="background:${css(p.bottom)}"` : 'class="none"'}></i></span>`;
+let weaponView = null;
 
 let session = null;     // connexion multijoueur (null en entraînement)
 let state = null;       // dernier état reçu de l'hôte
@@ -121,11 +130,11 @@ function bindSession(s) {
 }
 
 $('btn-create').onclick = async () => {
-  unlockAudio(); const name = readName(); if (!name) return;
+  unlockAudio(); initCompass(); const name = readName(); if (!name) return;
   goFullscreen(); loading('Création de la partie…');
   try {
     bindSession(await hostSession(name, me.color));
-    enterLobby(); onState(session.game.s);
+    sendMyOutfit(); enterLobby(); onState(session.game.s);
   } catch (err) { show('home'); $('home-error').textContent = netError(err); }
 };
 
@@ -133,10 +142,10 @@ $('btn-join').onclick = async () => {
   unlockAudio(); const name = readName(); if (!name) return;
   const code = normCode($('in-code').value);
   if (code.length !== 5) { $('home-error').textContent = 'Entre le code à 5 caractères.'; return; }
-  goFullscreen(); loading('Connexion à la partie…');
+  initCompass(); goFullscreen(); loading('Connexion à la partie…');
   try {
     bindSession(await joinSession(code, name, me.color));
-    enterLobby(); onState(session.lastState);
+    sendMyOutfit(); enterLobby(); onState(session.lastState);
   } catch (err) { show('home'); $('home-error').textContent = netError(err); }
 };
 
@@ -145,7 +154,7 @@ $('btn-training').onclick = () => {
   training = true; session = null;
   state = {
     phase: 'playing', settings: { hp: 100, duration: 0 }, zone: null, t0: Date.now(), stormAt: Infinity, now: Date.now(),
-    players: { me: { name: me.name || 'Moi', color: me.color, hp: 100, shield: RULES.shieldMax, alive: true, kills: 0, heals: 0, dmg: 0 } },
+    players: { me: { name: me.name || 'Moi', color: me.color, bottom: me.bottom, hp: 100, shield: RULES.shieldMax, alive: true, kills: 0, heals: 0, dmg: 0 } },
   };
   local.clockOffset = 0;
   startGame();
@@ -180,13 +189,18 @@ function renderColors() {
     b.onclick = () => setColor(c.rgb);
     grid.appendChild(b);
   }
-  $('my-color-preview').style.background = css(me.color);
+  $('my-color-preview').innerHTML = outfitHtml(me).replace(/^<span[^>]*>|<\/span>$/g, '');
 }
 
+// Couleur choisie à la main : on ne connaît que le haut.
 function setColor(rgb) {
-  me.color = rgb; store.set('color', rgb);
+  me.color = rgb; me.bottom = null; store.set('color', rgb); store.set('bottom', null);
   renderColors();
   session?.send({ t: 'color', color: rgb });
+}
+
+function sendMyOutfit() {
+  if (me.bottom) session?.send({ t: 'outfit', target: session.id, top: me.color, bottom: me.bottom });
 }
 
 function renderLobby() {
@@ -196,21 +210,30 @@ function renderLobby() {
   let clash = false;
   for (const id of ids) {
     const p = state.players[id];
-    const close = ids.some((o) => o !== id && colorDist(p.color, state.players[o].color) < COLOR_MATCH_MAX);
+    const close = ids.some((o) => o !== id && colorDist(p.color, state.players[o].color) < COLOR_MATCH_MAX
+      && (!p.bottom || !state.players[o].bottom || colorDist(p.bottom, state.players[o].bottom) < COLOR_MATCH_MAX));
     clash ||= close;
     const li = document.createElement('li');
     if (close) li.classList.add('warn');
-    li.innerHTML = `<span class="swatch" style="background:${css(p.color)}"></span><b>${esc(p.name)}</b>${id === myId() ? ' <span class="muted">(toi)</span>' : ''}<span class="tag">${close ? '⚠ couleur trop proche' : ''}${p.host ? ' Hôte' : ''}</span>`;
+    if (id === myId()) li.classList.add('me');
+    const tag = close ? 'Tenue trop proche d\'une autre' : !p.bottom ? 'Tenue à scanner' : p.host ? 'Hôte' : 'Prêt';
+    li.innerHTML = `${outfitHtml(p)}<b>${esc(p.name)}</b>${p.host && tag !== 'Hôte' ? '<span class="muted">hôte</span>' : ''}<span class="tag">${tag}</span>`;
     list.appendChild(li);
   }
   const st = state.settings;
   if (session.isHost) {
     $('btn-start').disabled = ids.length < 2;
-    $('btn-start').textContent = ids.length < 2 ? 'En attente d\'autres joueurs…' : `Lancer la partie (${ids.length} joueurs)`;
+    $('btn-start').textContent = ids.length < 2 ? 'En attente d\'autres joueurs…' : `Lancer la partie · ${ids.length} joueurs`;
   } else {
     $('lobby-wait').textContent = `En attente de l'hôte… Partie de ${Math.round(st.duration / 60)} min, ${st.hp} PV, zone ${st.zone ? st.zone + ' m' : 'désactivée'}.`;
   }
-  if (clash && !$('lobby-error').textContent) $('lobby-error').textContent = '';
+  // Si l'hôte a enregistré ma tenue (scannée par un autre joueur), je la garde.
+  const mine = state.players[myId()];
+  if (mine && (mine.color.join() !== me.color.join() || String(mine.bottom) !== String(me.bottom))) {
+    me.color = mine.color; me.bottom = mine.bottom; store.set('color', me.color); store.set('bottom', me.bottom);
+    renderColors();
+  }
+  void clash;
 }
 
 $('btn-share').onclick = async () => {
@@ -218,7 +241,7 @@ $('btn-share').onclick = async () => {
   const text = `Rejoins ma partie Lensfire ! Code : ${session.code}`;
   try {
     if (navigator.share) await navigator.share({ title: 'Lensfire', text, url });
-    else { await navigator.clipboard.writeText(url); $('btn-share').textContent = 'Lien copié ✓'; setTimeout(() => { $('btn-share').textContent = 'Partager le lien'; }, 2000); }
+    else { await navigator.clipboard.writeText(url); const l = $('btn-share').querySelector('span'); l.textContent = 'Lien copié'; setTimeout(() => { l.textContent = 'Partager'; }, 2000); }
   } catch { /* partage annulé */ }
 };
 
@@ -253,19 +276,38 @@ $('btn-start').onclick = async () => {
 
 $('btn-leave').onclick = () => { session?.close(); session = null; state = null; show('home'); };
 
-// ---------- Scan du t-shirt ----------
-let scanTimer = 0, scanColor = null;
+// ---------- Scan d'une tenue ----------
+// On vise un joueur : la détection du corps relève la couleur du haut et du bas.
+let scanTimer = 0, scanned = null;
 $('btn-scan').onclick = async () => {
   try { await ensureCamera(); } catch (err) { $('lobby-error').textContent = err.message; return; }
   const sv = $('scan-video'); sv.srcObject = stream; sv.play().catch(() => {});
+  const sel = $('scan-target');
+  sel.innerHTML = Object.entries(state.players).map(([id, p]) => `<option value="${esc(id)}">${esc(p.name)}${id === myId() ? ' (moi)' : ''}</option>`).join('');
+  sel.value = myId();
+  scanned = null; $('btn-scan-ok').disabled = true;
+  $('scan-preview').innerHTML = '<i class="none"></i><i class="none"></i>';
   show('scan');
+  initVision().catch(() => {});
   scanTimer = setInterval(() => {
-    scanColor = centerColor(sv);
-    if (scanColor) $('scan-preview').style.background = css(scanColor);
-  }, 150);
+    const status = $('scan-status');
+    if (!visionReady()) { status.textContent = 'Chargement de la détection…'; return; }
+    const o = sv.readyState >= 2 ? scanOutfit(sv) : null;
+    if (!o) { status.textContent = 'Personne en vue. Recule pour voir le joueur de la tête aux genoux.'; return; }
+    scanned = o; $('btn-scan-ok').disabled = false;
+    status.textContent = o.bottom ? 'Tenue détectée. Valide quand les couleurs sont bonnes.' : 'Haut détecté. Recule un peu pour voir aussi le bas.';
+    $('scan-preview').innerHTML = `<i style="background:${css(o.top)}"></i><i ${o.bottom ? `style="background:${css(o.bottom)}"` : 'class="none"'}></i>`;
+  }, 200);
 };
 function closeScan() { clearInterval(scanTimer); $('scan-video').srcObject = null; show('lobby'); }
-$('btn-scan-ok').onclick = () => { if (scanColor) setColor(scanColor); closeScan(); };
+$('btn-scan-ok').onclick = () => {
+  if (scanned) {
+    const target = $('scan-target').value;
+    if (target === myId()) { me.color = scanned.top; me.bottom = scanned.bottom; store.set('color', me.color); store.set('bottom', me.bottom); renderColors(); }
+    session?.send({ t: 'outfit', target, top: scanned.top, bottom: scanned.bottom });
+  }
+  closeScan();
+};
 $('btn-scan-cancel').onclick = closeScan;
 
 // ---------- Réception de l'état ----------
@@ -301,12 +343,12 @@ function onEvent(ev) {
     const cause = { zone: 'la zone', storm: 'la tempête', left: 'déconnexion' }[ev.cause];
     const line = document.createElement('div');
     line.innerHTML = ev.killer
-      ? `<span class="k">${nm(ev.killer)}</span> ${ev.head ? '🎯' : '▸'} ${nm(ev.victim)}`
-      : `${nm(ev.victim)} éliminé (${cause || '?'})`;
+      ? `<span class="k">${nm(ev.killer)}</span><span class="x${ev.head ? ' head' : ''}">${ev.head ? 'TÊTE' : '›'}</span><span class="v">${nm(ev.victim)}</span>`
+      : `<span class="v">${nm(ev.victim)}</span><span class="x">›</span><span class="v">${cause || '?'}</span>`;
     $('killfeed').prepend(line); setTimeout(() => line.remove(), 6000);
     if (ev.killer === id) {
       play('kill'); buzz([60, 40, 60]); flashHit('kill');
-      toast(`Tu as éliminé ${P[ev.victim]?.name ?? '?'} ! +bouclier, +munitions, +soin`);
+      toast(`${P[ev.victim]?.name ?? '?'} éliminé · bouclier, munitions et soin récupérés`);
       addAmmo(RULES.killAmmo);
     }
     if (ev.victim === id) {
@@ -314,7 +356,7 @@ function onEvent(ev) {
       $('dead-by').textContent = ev.killer ? `par ${P[ev.killer]?.name ?? '?'}` : `par ${cause || '?'}`;
     }
   } else if (ev.e === 'supply') {
-    if (myPlayer()?.alive) { addAmmo(RULES.supplyAmmo); play('supply'); toast('📦 Ravitaillement : +munitions, +1 soin'); }
+    if (myPlayer()?.alive) { addAmmo(RULES.supplyAmmo); play('supply'); toast('Ravitaillement · munitions et 1 kit de soin'); }
   } else if (ev.e === 'heal' && ev.id === id) {
     play('heal');
   }
@@ -338,6 +380,8 @@ async function startGame() {
   $('tap-hint').classList.remove('gone');
   $('dead-overlay').classList.add('hidden');
   for (const s of SCREENS) $('screen-' + s).classList.add('hidden');
+  weaponView ||= createWeaponView($('weapon-canvas'));
+  weaponView.setReloading(false);
   applyWeapon(); renderHud(); keepAwake();
   requestAnimationFrame(loop);
 
@@ -348,7 +392,7 @@ async function startGame() {
   } catch (err) {
     toast(err.message || 'Erreur de chargement de la détection.', 8000);
   }
-  if (state?.zone && navigator.geolocation && geoWatch === null) {
+  if (session && navigator.geolocation && geoWatch === null) {
     geoWatch = navigator.geolocation.watchPosition(
       (p) => { myPos = { lat: p.coords.latitude, lon: p.coords.longitude }; },
       () => {}, { enableHighAccuracy: true, maximumAge: 2000 },
@@ -380,7 +424,7 @@ const canPlay = () => local.inGame && state?.phase === 'playing' && myPlayer()?.
 // ---------- Armes ----------
 function applyWeapon() {
   const w = WEAPONS[local.weapon];
-  $('weapon-img').src = w.img;
+  weaponView?.setWeapon(local.weapon);
   $('weapon-name').textContent = w.name;
   applyAim(); renderAmmo();
 }
@@ -392,6 +436,7 @@ function applyAim() {
   $('scope').classList.toggle('hidden', !(local.aiming && w.scope));
   $('btn-aim').classList.toggle('active', local.aiming);
   $('view').style.transform = local.aiming ? `scale(${w.zoom})` : '';
+  weaponView?.setAim(local.aiming, local.aiming && w.scope);
 }
 
 function renderAmmo() {
@@ -407,7 +452,7 @@ function startReload() {
   if (local.reloading || local.ammo[k] >= w.mag || local.reserve[k] <= 0 || !canPlay()) return;
   local.reloading = true; local.reloadStart = performance.now(); local.reloadUntil = local.reloadStart + w.reload;
   local.healStart = 0;
-  $('weapon').classList.add('reloading'); play('reload');
+  weaponView?.setReloading(true); play('reload');
   if (local.aiming && w.scope) { local.aiming = false; applyAim(); }
 }
 
@@ -416,16 +461,16 @@ function finishReload() {
   const n = Math.min(w.mag - local.ammo[k], local.reserve[k]);
   local.ammo[k] += n; local.reserve[k] -= n;
   local.reloading = false;
-  $('weapon').classList.remove('reloading'); play('reload'); renderAmmo();
+  weaponView?.setReloading(false); play('reload'); renderAmmo();
 }
 
 function switchWeapon() {
   if (!local.inGame) return;
-  local.reloading = false; $('weapon').classList.remove('reloading');
+  local.reloading = false; weaponView?.setReloading(false);
   local.aiming = false; local.healStart = 0;
   local.weapon = WEAPON_ORDER[(WEAPON_ORDER.indexOf(local.weapon) + 1) % WEAPON_ORDER.length];
-  const el = $('weapon'); el.classList.add('swap'); play('swap');
-  setTimeout(() => { applyWeapon(); el.classList.remove('swap'); }, 130);
+  weaponView?.swap(); play('swap');
+  applyWeapon();
   local.lastShot = performance.now() - WEAPONS[local.weapon].rate + 300; // court délai après changement
 }
 
@@ -457,7 +502,7 @@ function tryFire() {
   local.ammo[k]--; renderAmmo();
   $('tap-hint').classList.add('gone');
   play(w.sound); buzz(w.scope ? 80 : 25);
-  restartAnim($('weapon'), 'recoil'); restartAnim($('muzzle'), 'on');
+  weaponView?.fire(w.scope ? 1.5 : w.auto ? 0.6 : 1);
   const ch = $('crosshair'); ch.classList.add('kick'); setTimeout(() => ch.classList.remove('kick'), 90);
 
   const { w: vw, h: vh } = local.frame;
@@ -517,13 +562,15 @@ function renderHud() {
   $('shield-fill').style.width = `${(p.shield / RULES.shieldMax) * 100}%`;
   $('heal-count').textContent = p.heals;
   $('btn-heal').classList.toggle('hidden', training);
-  $('player-tag').innerHTML = `<i style="background:${css(p.color)}"></i>${esc(p.name)}`;
+  $('shield-text').textContent = p.shield > 0 ? `+${Math.ceil(p.shield)}` : '';
+  const located = !training && myPos && getHeading() !== null;
+  $('player-tag').innerHTML = `${outfitHtml(p)}${esc(p.name)}${located ? '<svg viewBox="0 0 24 24"><use href="#i-compass"/></svg>' : ''}`;
   if (training) {
-    $('alive-count').parentElement.innerHTML = '<b id="alive-count">Entraînement</b>';
-    $('kill-count').parentElement.innerHTML = `<b id="kill-count">${local.score}</b> pts`;
+    $('alive-count').textContent = ''; $('alive-label').textContent = 'Entraînement';
+    $('kill-count').textContent = local.score; $('kill-label').textContent = 'pts';
   } else {
-    $('alive-count').parentElement.innerHTML = `<b id="alive-count">${Object.values(state.players).filter((q) => q.alive).length}</b> en vie`;
-    $('kill-count').parentElement.innerHTML = `<b id="kill-count">${p.kills}</b> kill${p.kills > 1 ? 's' : ''}`;
+    $('alive-count').textContent = Object.values(state.players).filter((q) => q.alive).length; $('alive-label').textContent = 'en vie';
+    $('kill-count').textContent = p.kills; $('kill-label').textContent = p.kills > 1 ? 'kills' : 'kill';
   }
   document.body.classList.toggle('dead', !p.alive);
   document.body.classList.toggle('low-hp', p.alive && p.hp <= maxHp * 0.3);
@@ -540,18 +587,18 @@ function renderClock() {
     if (n !== local.lastCount) { local.lastCount = n; $('countdown-num').textContent = n; if (n <= 5) play('beep'); }
   } else cd.classList.add('hidden');
 
-  if (training) { zi.textContent = 'Vise un corps et touche l\'écran'; return; }
+  if (training) { zi.textContent = 'Vise un corps'; return; }
   let danger = false, text;
   if (state.phase === 'countdown') text = `Début dans ${fmtTime(state.t0 - now)}`;
-  else if (now >= state.stormAt) { text = '⚡ TEMPÊTE : tout le monde perd des PV'; danger = true; }
+  else if (now >= state.stormAt) { text = 'Tempête · tout le monde perd des PV'; danger = true; }
   else {
-    text = `⏱ ${fmtTime(state.stormAt - now)}`;
+    text = fmtTime(state.stormAt - now);
     if (state.zone) {
       const r = zoneRadius(state, now);
       if (myPos) {
         const edge = r - distanceM(myPos, state.zone);
-        if (edge < 0) { text += ` · HORS ZONE (${Math.round(-edge)} m)`; danger = true; }
-        else text += ` · bord de zone à ${Math.round(edge)} m`;
+        if (edge < 0) { text += ` · Hors zone, ${Math.round(-edge)} m`; danger = true; }
+        else text += ` · bord à ${Math.round(edge)} m`;
       } else text += ` · zone ${Math.round(r)} m`;
     }
   }
@@ -571,10 +618,18 @@ function renderProgress(now) {
 function identify(bodies) {
   if (training) { for (const b of bodies) b.playerId = 'dummy'; return; }
   const id = myId();
-  const cands = Object.entries(state.players).filter(([pid, p]) => pid !== id && p.alive).map(([pid, p]) => ({ id: pid, color: p.color }));
+  // GPS + boussole : où se trouve chaque adversaire par rapport à moi ?
+  const heading = getHeading();
+  const located = myPos && heading !== null;
+  const cands = Object.entries(state.players).filter(([pid, p]) => pid !== id && p.alive).map(([pid, p]) => {
+    const pos = located ? state.pos?.[pid] : null;
+    return { id: pid, color: p.color, bottom: p.bottom, bearing: pos ? bearingDeg(myPos, pos) : null, dist: pos ? distanceM(myPos, pos) : 0 };
+  });
   for (const b of bodies) {
     if (b.fixedId !== undefined) { b.playerId = b.fixedId; continue; }
-    b.playerId = b.color ? matchColor(b.color, cands, COLOR_MATCH_MAX)?.id ?? null : null;
+    // Direction dans laquelle on voit ce corps : cap de la caméra + décalage dans l'image.
+    const aim = located ? (heading + (((b.sh.x + b.hip.x) / 2) / local.frame.w - 0.5) * CAMERA_HFOV + 360) % 360 : null;
+    b.playerId = matchPlayer(b, cands, COLOR_MATCH_MAX, aim)?.id ?? null;
   }
 }
 
@@ -632,20 +687,22 @@ function loop(now) {
   if (local.healStart && now - local.healStart >= RULES.healTime) { local.healStart = 0; session?.send({ t: 'heal' }); }
   if (local.healStart && !canPlay()) local.healStart = 0;
 
-  if (session && state.zone && myPos && now - local.lastPos > 2000) { local.lastPos = now; session.send({ t: 'pos', ...myPos }); }
+  if (session && myPos && now - local.lastPos > 2000) { local.lastPos = now; session.send({ t: 'pos', ...myPos }); }
 
   renderProgress(now); renderClock(); drawOverlay();
+  weaponView?.setVisible(!!myPlayer()?.alive);
+  weaponView?.update(now);
 }
 
 // ---------- Fin de partie ----------
 function showEnd() {
   leaveGame();
   const id = myId(), win = state.winner === id;
-  const t = $('end-title'); t.textContent = win ? '🏆 VICTOIRE !' : 'PARTIE TERMINÉE'; t.classList.toggle('win', win);
+  const t = $('end-title'); t.textContent = win ? 'Victoire' : 'Défaite'; t.classList.toggle('win', win);
   $('end-sub').textContent = win ? 'Tu es le dernier en vie.' : `${state.players[state.winner]?.name ?? '?'} remporte la partie.`;
   play(win ? 'win' : 'dead');
   const rows = Object.entries(state.players).sort((a, b) => (a[1].place || 99) - (b[1].place || 99));
-  $('end-ranking').innerHTML = rows.map(([pid, p]) => `<li class="${pid === id ? 'me' : ''}"><b class="place">${p.place || '-'}</b><span class="swatch" style="background:${css(p.color)}"></span><b>${esc(p.name)}</b><span class="tag">${p.kills} kill${p.kills > 1 ? 's' : ''} · ${p.dmg} dégâts</span></li>`).join('');
+  $('end-ranking').innerHTML = rows.map(([pid, p]) => `<li class="${pid === id ? 'me' : ''}"><span class="place">${p.place || '-'}</span>${outfitHtml(p)}<b>${esc(p.name)}</b><span class="tag">${p.kills} kill${p.kills > 1 ? 's' : ''} · ${p.dmg} dégâts</span></li>`).join('');
   $('btn-again').disabled = !session?.isHost;
   $('btn-again').textContent = session?.isHost ? 'Retour au salon' : 'En attente de l\'hôte…';
   show('end');

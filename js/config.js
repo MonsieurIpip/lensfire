@@ -1,6 +1,6 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 
 // Préfixe des identifiants PeerJS (évite les collisions avec d'autres applis).
 export const PEER_PREFIX = 'lensfire-v1-';
@@ -21,9 +21,9 @@ export const MAX_BODIES = 5;
 
 // spread : dispersion en fraction de la hauteur de l'image (divisée par 2 en visée).
 export const WEAPONS = {
-  pistol: { name: 'Pistolet', img: 'assets/pistol.svg', dmg: 14, mag: 12, reserve: Infinity, rate: 260, reload: 1200, auto: false, spread: 0.012, zoom: 1.3, scope: false, sound: 'pistol' },
-  rifle: { name: 'Fusil', img: 'assets/rifle.svg', dmg: 10, mag: 30, reserve: 90, rate: 110, reload: 2000, auto: true, spread: 0.028, zoom: 1.6, scope: false, sound: 'rifle' },
-  sniper: { name: 'Sniper', img: 'assets/sniper.svg', dmg: 60, mag: 5, reserve: 15, rate: 1300, reload: 2800, auto: false, spread: 0.06, zoom: 3.5, scope: true, sound: 'sniper' },
+  pistol: { name: 'Pistolet', dmg: 14, mag: 12, reserve: Infinity, rate: 260, reload: 1200, auto: false, spread: 0.012, zoom: 1.3, scope: false, sound: 'pistol' },
+  rifle: { name: 'Fusil', dmg: 10, mag: 30, reserve: 90, rate: 110, reload: 2000, auto: true, spread: 0.028, zoom: 1.6, scope: false, sound: 'rifle' },
+  sniper: { name: 'Sniper', dmg: 60, mag: 5, reserve: 15, rate: 1300, reload: 2800, auto: false, spread: 0.06, zoom: 3.5, scope: true, sound: 'sniper' },
 };
 export const WEAPON_ORDER = ['rifle', 'sniper', 'pistol'];
 

@@ -44,11 +44,32 @@ export function colorDist(a, b) {
   return (dh / 180) * 2.2 + Math.abs(A[1] - B[1]) * 0.15;
 }
 
-// candidates : [{ id, color }] -> { id, d } le plus proche, ou null.
-export function matchColor(rgb, candidates, maxDist) {
+// Distance entre une tenue observée et la tenue déclarée d'un joueur.
+// Le haut compte plus que le bas (beaucoup de joueurs portent un jean).
+export function outfitDist(body, player) {
+  const top = colorDist(body.color, player.color);
+  if (!body.bottom || !player.bottom) return top;
+  return top * 0.7 + colorDist(body.bottom, player.bottom) * 0.3;
+}
+
+// Trouve le joueur qui correspond le mieux à un corps détecté.
+//   candidates : [{ id, color, bottom, bearing, dist }]
+//     bearing/dist : direction (degrés) et distance (m) du joueur d'après le GPS, ou null
+//   aimBearing : direction dans laquelle on voit ce corps (boussole), ou null
+// La tenue donne le score de base. Le GPS départage : un joueur qui se trouve
+// dans la direction visée gagne un bonus, un joueur ailleurs prend une pénalité.
+export function matchPlayer(body, candidates, maxDist, aimBearing = null) {
+  if (!body.color) return null;
   let best = null;
   for (const c of candidates) {
-    const d = colorDist(rgb, c.color);
+    let d = outfitDist(body, c);
+    if (aimBearing !== null && c.bearing != null && c.dist > 6) {
+      // Incertitude : boussole (~20°) + erreur GPS (~10 m) vue à cette distance.
+      const sigma = 20 + Math.atan2(10, c.dist) * 180 / Math.PI;
+      const diff = Math.abs(((c.bearing - aimBearing + 540) % 360) - 180);
+      if (diff < sigma * 0.6) d -= 0.18;
+      else d += Math.min(1, ((diff - sigma * 0.6) / (sigma * 1.4)) ** 2) * 0.5;
+    }
     if (!best || d < best.d) best = { id: c.id, d };
   }
   if (!best) return null;

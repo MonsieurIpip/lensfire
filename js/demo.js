@@ -52,16 +52,16 @@ function paintScene(canvas, people) {
 
 export function runDemo(mode, api) {
   const players = {
-    host: { name: 'Antoine', color: [40, 85, 200], host: true, hp: 72, shield: 25, alive: true, kills: 2, dmg: 214, heals: 1, place: 0 },
-    p2: { name: 'Léa', color: [220, 40, 45], hp: 100, shield: 50, alive: true, kills: 1, dmg: 130, heals: 2, place: 0 },
-    p3: { name: 'Max', color: [245, 215, 50], hp: 40, shield: 0, alive: true, kills: 0, dmg: 60, heals: 0, place: 0 },
-    p4: { name: 'Sofia', color: [50, 170, 80], hp: 0, shield: 0, alive: false, kills: 0, dmg: 35, heals: 0, place: 4 },
+    host: { name: 'Antoine', color: [40, 85, 200], bottom: [43, 49, 64], host: true, hp: 72, shield: 25, alive: true, kills: 2, dmg: 214, heals: 1, place: 0 },
+    p2: { name: 'Léa', color: [220, 40, 45], bottom: [43, 49, 64], hp: 100, shield: 50, alive: true, kills: 1, dmg: 130, heals: 2, place: 0 },
+    p3: { name: 'Max', color: [245, 215, 50], bottom: [200, 190, 170], hp: 40, shield: 0, alive: true, kills: 0, dmg: 60, heals: 0, place: 0 },
+    p4: { name: 'Sofia', color: [50, 170, 80], bottom: null, hp: 0, shield: 0, alive: false, kills: 0, dmg: 35, heals: 0, place: 4 },
   };
   const now = Date.now();
-  const state = { phase: 'lobby', settings: { duration: 300, zone: 150, hp: 100, hide: 20 }, players, t0: now - 96000, stormAt: now + 204000, zone: null, winner: null, now };
+  const state = { phase: 'lobby', settings: { duration: 300, zone: 150, hp: 100, hide: 20 }, players, pos: {}, t0: now - 96000, stormAt: now + 204000, zone: null, winner: null, now };
   const fake = { id: 'host', code: 'K7XQ2', isHost: true, send() {}, close() {}, game: { s: state, setSettings() {}, start() {}, toLobby() {} } };
   api.setSession(fake);
-  api.me.color = players.host.color; api.me.name = 'Antoine';
+  api.me.color = players.host.color; api.me.bottom = players.host.bottom; api.me.name = 'Antoine';
 
   if (mode === 'lobby') {
     api.enterLobby(); api.onState(state);
