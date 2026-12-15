@@ -44,6 +44,7 @@ const SOUNDS = {
   kill() { tone(660, 660, 0.09, 0.25, 'triangle'); tone(990, 990, 0.14, 0.25, 'triangle', 0.09); },
   heal() { tone(440, 880, 0.3, 0.2); },
   supply() { tone(520, 520, 0.08, 0.2, 'triangle'); tone(780, 780, 0.08, 0.2, 'triangle', 0.1); },
+  radar() { tone(1200, 1200, 0.06, 0.18, 'sine'); tone(1200, 1200, 0.06, 0.12, 'sine', 0.18); tone(1200, 1200, 0.06, 0.07, 'sine', 0.36); },
   beep() { tone(880, 880, 0.08, 0.2, 'square'); },
   go() { tone(1320, 1320, 0.35, 0.25, 'square'); },
   win() { [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.2, 0.25, 'triangle', i * 0.13)); },

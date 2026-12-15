@@ -30,6 +30,7 @@
       <g id="i-hill" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 19.5 9 9l3.5 5 2.5-3.5 6.5 9z"/><path d="M9 9V3.5l3.5 1.5L9 6.5"/></g>
       <g id="i-arrow" fill="currentColor"><path d="M12 2.5 19 20l-7-4-7 4z"/></g>
       <g id="i-pin" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></g>
+      <g id="i-radar" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 12 18.4 5.6"/><path d="M19.5 12A7.5 7.5 0 1 1 12 4.5"/><path d="M15.5 12A3.5 3.5 0 1 1 12 8.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></g>
       <g id="i-compass" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></g>
     </defs>
   </svg>
@@ -53,6 +54,7 @@
 
     <div id="hud">
       <button id="btn-quit" class="hud-btn" aria-label="Quitter"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      <canvas id="minimap" aria-label="Radar"></canvas>
 
       <div id="hud-top">
         <div class="stat"><b id="alive-count">0</b><span id="alive-label">en vie</span></div>
@@ -71,7 +73,10 @@
           <div class="bar hp"><div id="hp-fill"></div></div>
           <div class="vitals-num"><b id="hp-text">100</b><span id="shield-text">+50</span></div>
         </div>
-        <button id="btn-heal" class="chip-btn"><svg viewBox="0 0 24 24"><use href="#i-heal"/></svg>Soin<b id="heal-count">2</b></button>
+        <div class="chips">
+          <button id="btn-heal" class="chip-btn"><svg viewBox="0 0 24 24"><use href="#i-heal"/></svg>Soin<b id="heal-count">2</b></button>
+          <button id="btn-radar" class="chip-btn radar"><svg viewBox="0 0 24 24"><use href="#i-radar"/></svg><span id="radar-label">Radar</span><b id="radar-count">1</b></button>
+        </div>
       </div>
 
       <div id="hud-right">
@@ -143,6 +148,7 @@
           <li><b>Trois armes.</b> Fusil, sniper à lunette et pistolet. Le bouton de visée zoome et resserre le tir.</li>
           <li><b>Survivre.</b> Bouclier, kits de soin (4 s sans tirer), ravitaillement toutes les 90 s. Chaque élimination te rend bouclier, munitions et soin.</li>
           <li><b>Trois modes.</b> Battle royale (le dernier en vie gagne), Capture du drapeau et Roi de la colline. Dans les deux derniers, on joue en deux équipes et on réapparaît 10 s après avoir été éliminé. Les drapeaux et la colline sont des points GPS posés dans le salon.</li>
+          <li><b>Radar.</b> Le bouton Radar montre les ennemis pendant 8 s sur la minimap et au-dessus de leur position dans la caméra. Une charge au départ, une de plus par élimination et à chaque ravitaillement. Les joueurs repérés sont prévenus.</li>
           <li><b>GPS et boussole.</b> Dehors, le jeu sait où est chaque joueur et dans quelle direction tu vises. Il s'en sert pour départager deux tenues proches, et pour la zone qui rétrécit.</li>
         </ol>
         <p class="note">Jouez dans un endroit sûr et bien éclairé, loin des routes. Prévenez les gens autour de vous.</p>

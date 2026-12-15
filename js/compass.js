@@ -47,5 +47,10 @@ export function initCompass() {
 
 // Cap actuel, ou null si la boussole ne répond pas.
 export function getHeading() {
-  return heading !== null && Date.now() - stamp < 3000 ? heading : null;
+  return heading !== null && (stamp === Infinity || Date.now() - stamp < 3000) ? heading : null;
+}
+
+// Mode démo : cap fixe, sans capteur.
+export function fakeHeading(h) {
+  heading = h; stamp = Infinity;
 }

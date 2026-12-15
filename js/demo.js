@@ -1,9 +1,11 @@
 // Mode démo : affiche l'interface avec de faux joueurs, sans caméra ni réseau.
 // Utile pour les captures d'écran et pour retoucher l'interface sur ordinateur.
-//   ?demo=hud | scope | lobby | end | ctf | koth | lobby-ctf | end-ctf
+//   ?demo=hud | scope | radar | lobby | end | ctf | koth | lobby-ctf | end-ctf
 
 import { buildBody } from './vision.js';
 import { css } from './color.js';
+import { fakeHeading } from './compass.js';
+import { RULES } from './config.js';
 import { offsetPos } from './host.js';
 
 const W = 1280, H = 720;
@@ -63,7 +65,7 @@ export function runDemo(mode, api) {
   // Modes à objectif : Antoine et Max (Bleue) contre Léa et Sofia (Rouge).
   const team = /ctf|koth/.test(mode);
   if (team) {
-    const c = { lat: 48.8566, lon: 2.3522 };
+    const c = { lat: 48.8462, lon: 2.3371 };
     Object.assign(players.host, { team: 1, caps: 1, hillTime: 0 }); Object.assign(players.p3, { team: 1, caps: 0, hillTime: 0 });
     Object.assign(players.p2, { team: 0, caps: 1, hillTime: 0 }); Object.assign(players.p4, { team: 0, caps: 0, hillTime: 0, alive: false, respawnAt: now + 6000 });
     state.settings.mode = mode.includes('koth') ? 'koth' : 'ctf';
@@ -74,14 +76,13 @@ export function runDemo(mode, api) {
       state.score = [1, 1];
       state.flags = [
         { base: b1, at: b1, state: 'base', carrier: null, droppedAt: 0 },
-        { base: b0, at: offsetPos(c, 8, 4), state: 'carried', carrier: 'p2', droppedAt: 0 },
+        { base: b0, at: offsetPos(c, 26, 4), state: 'carried', carrier: 'p2', droppedAt: 0 },
       ];
     } else {
       state.score = [31, 47];
       state.hill = { ...offsetPos(c, 30, 22), r: 15, owner: 1, contested: false };
       Object.assign(players.host, { hillTime: 31 }); Object.assign(players.p3, { hillTime: 22 }); Object.assign(players.p2, { hillTime: 25 });
     }
-    api.local.fakePos = c; api.local.fakeHeading = 15;
   }
 
   const fake = { id: 'host', code: 'K7XQ2', isHost: true, send() {}, close() {}, game: { s: state, setSettings() {}, start() {}, toLobby() {} } };
@@ -105,10 +106,24 @@ export function runDemo(mode, api) {
     return;
   }
 
+  // Positions GPS fictives autour d'un parc : Léa droit devant, Max à gauche, plus loin.
+  const base = { lat: 48.8462, lon: 2.3371 };
+  const at = (north, east) => ({ lat: base.lat + north / 111320, lon: base.lon + east / (111320 * Math.cos(base.lat * Math.PI / 180)) });
+  state.pos = { host: base, p2: at(26, 4), p3: at(40, -8), p4: at(-60, 50) };
+  state.zone = { ...at(-20, 15), r0: 150 };
+  if (team) state.zone = null;
+  api.setPos(base); fakeHeading(8);
+  players.host.radar = 1;
+  if (mode === 'radar') {
+    players.host.radarUntil = now + RULES.radarTime * 0.7 + 1500;
+    Object.assign(players.p4, { alive: true, hp: 80, shield: 25, place: 0 }); // cachée derrière les arbres
+    state.pos.p4 = at(52, 30);
+  }
+
   const scope = mode === 'scope';
   const defs = scope
     ? [{ id: 'p2', lm: figure(640, 262, 250) }, { id: 'p3', lm: figure(980, 330, 170) }]
-    : team ? [{ id: 'p2', lm: figure(700, 285, 360) }, { id: 'p3', lm: figure(260, 330, 230, 1) }]
+    : team ? [{ id: 'p2', lm: figure(640, 285, 360) }, { id: 'p3', lm: figure(260, 330, 230, 1) }]
       : [{ id: 'p2', lm: figure(640, 215, 420) }, { id: 'p3', lm: figure(250, 330, 230, 1) }];
   const bg = document.getElementById('demo-bg');
   paintScene(bg, defs.map((d) => ({ lm: d.lm, color: players[d.id].color })));
@@ -122,7 +137,7 @@ export function runDemo(mode, api) {
       api.onEvent({ t: 'ev', e: 'flag', act: 'take', team: 1, by: 'p2' });
     } else if (state.settings.mode === 'koth') {
       api.onEvent({ t: 'ev', e: 'kill', killer: 'p3', victim: 'p4', head: false });
-    } else {
+    } else if (mode !== 'radar') {
       api.onEvent({ t: 'ev', e: 'kill', killer: 'p2', victim: 'p4', head: true });
       api.onEvent({ t: 'ev', e: 'kill', killer: 'host', victim: 'p4', head: false });
     }
