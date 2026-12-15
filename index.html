@@ -26,6 +26,7 @@
       <g id="i-share" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M8 7.5 12 3.5l4 4M5 12.5v6a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5v-6"/></g>
       <g id="i-scan" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><circle cx="12" cy="8.6" r="1.9"/><path d="M8.6 17v-2.2a3.4 3.4 0 0 1 6.8 0V17"/></g>
       <g id="i-target" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></g>
+      <g id="i-radar" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 12 18.4 5.6"/><path d="M19.5 12A7.5 7.5 0 1 1 12 4.5"/><path d="M15.5 12A3.5 3.5 0 1 1 12 8.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></g>
       <g id="i-compass" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></g>
     </defs>
   </svg>
@@ -49,6 +50,7 @@
 
     <div id="hud">
       <button id="btn-quit" class="hud-btn" aria-label="Quitter"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
+      <canvas id="minimap" aria-label="Radar"></canvas>
 
       <div id="hud-top">
         <div class="stat"><b id="alive-count">0</b><span id="alive-label">en vie</span></div>
@@ -65,7 +67,10 @@
           <div class="bar hp"><div id="hp-fill"></div></div>
           <div class="vitals-num"><b id="hp-text">100</b><span id="shield-text">+50</span></div>
         </div>
-        <button id="btn-heal" class="chip-btn"><svg viewBox="0 0 24 24"><use href="#i-heal"/></svg>Soin<b id="heal-count">2</b></button>
+        <div class="chips">
+          <button id="btn-heal" class="chip-btn"><svg viewBox="0 0 24 24"><use href="#i-heal"/></svg>Soin<b id="heal-count">2</b></button>
+          <button id="btn-radar" class="chip-btn radar"><svg viewBox="0 0 24 24"><use href="#i-radar"/></svg><span id="radar-label">Radar</span><b id="radar-count">1</b></button>
+        </div>
       </div>
 
       <div id="hud-right">
@@ -136,6 +141,7 @@
           <li><b>Visez, touchez l'écran.</b> Téléphone à l'horizontale. Un toucher tire, un appui long tire en rafale avec le fusil. Tête ×2, bras et jambes ×0,6.</li>
           <li><b>Trois armes.</b> Fusil, sniper à lunette et pistolet. Le bouton de visée zoome et resserre le tir.</li>
           <li><b>Survivre.</b> Bouclier, kits de soin (4 s sans tirer), ravitaillement toutes les 90 s. Chaque élimination te rend bouclier, munitions et soin.</li>
+          <li><b>Radar.</b> Le bouton Radar montre les ennemis pendant 8 s sur la minimap et au-dessus de leur position dans la caméra. Une charge au départ, une de plus par élimination et à chaque ravitaillement. Les joueurs repérés sont prévenus.</li>
           <li><b>GPS et boussole.</b> Dehors, le jeu sait où est chaque joueur et dans quelle direction tu vises. Il s'en sert pour départager deux tenues proches, et pour la zone qui rétrécit.</li>
         </ol>
         <p class="note">Jouez dans un endroit sûr et bien éclairé, loin des routes. Prévenez les gens autour de vous.</p>

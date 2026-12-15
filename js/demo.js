@@ -1,9 +1,11 @@
 // Mode démo : affiche l'interface avec de faux joueurs, sans caméra ni réseau.
 // Utile pour les captures d'écran et pour retoucher l'interface sur ordinateur.
-//   ?demo=hud | scope | lobby | end
+//   ?demo=hud | scope | radar | lobby | end
 
 import { buildBody } from './vision.js';
 import { css } from './color.js';
+import { fakeHeading } from './compass.js';
+import { RULES } from './config.js';
 
 const W = 1280, H = 720;
 
@@ -75,6 +77,19 @@ export function runDemo(mode, api) {
     return;
   }
 
+  // Positions GPS fictives autour d'un parc : Léa droit devant, Max à gauche, plus loin.
+  const base = { lat: 48.8462, lon: 2.3371 };
+  const at = (north, east) => ({ lat: base.lat + north / 111320, lon: base.lon + east / (111320 * Math.cos(base.lat * Math.PI / 180)) });
+  state.pos = { host: base, p2: at(26, 4), p3: at(40, -8), p4: at(-60, 50) };
+  state.zone = { ...at(-20, 15), r0: 150 };
+  api.setPos(base); fakeHeading(8);
+  players.host.radar = 1;
+  if (mode === 'radar') {
+    players.host.radarUntil = now + RULES.radarTime * 0.7 + 1500;
+    Object.assign(players.p4, { alive: true, hp: 80, shield: 25, place: 0 }); // cachée derrière les arbres
+    state.pos.p4 = at(52, 30);
+  }
+
   const scope = mode === 'scope';
   const defs = scope
     ? [{ id: 'p2', lm: figure(640, 262, 250) }, { id: 'p3', lm: figure(980, 330, 170) }]
@@ -86,8 +101,10 @@ export function runDemo(mode, api) {
   api.local.frame = { w: W, h: H };
   api.onState({ ...state, phase: 'playing' });
   setTimeout(() => {
-    api.onEvent({ t: 'ev', e: 'kill', killer: 'p2', victim: 'p4', head: true });
-    api.onEvent({ t: 'ev', e: 'kill', killer: 'host', victim: 'p4', head: false });
+    if (mode !== 'radar') {
+      api.onEvent({ t: 'ev', e: 'kill', killer: 'p2', victim: 'p4', head: true });
+      api.onEvent({ t: 'ev', e: 'kill', killer: 'host', victim: 'p4', head: false });
+    }
     document.getElementById('toast').classList.remove('on');
     if (scope) { api.switchWeapon(); setTimeout(() => { api.local.aiming = true; api.applyAim(); }, 250); }
   }, 200);

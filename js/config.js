@@ -57,6 +57,11 @@ export const RULES = {
   stormDps: 4,
   stormDelayWithZone: 60000,
   maxDmgPerHit: 130,
+  // Radar : révèle les ennemis (position GPS) sur la minimap et dans la caméra.
+  radarStart: 1,         // charges au départ
+  radarMax: 2,
+  radarTime: 8000,       // durée d'un scan (ms)
+  radarRange: 80,        // rayon de la minimap (m) ; au-delà, flèche au bord
 };
 
 // Seuil de ressemblance des couleurs (0 = identique, 1+ = très différent).

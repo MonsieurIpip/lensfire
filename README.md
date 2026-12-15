@@ -53,6 +53,8 @@ Pour essayer seul, le **mode entraînement** compte n'importe quel corps visible
 - **Bouclier et points de vie**, avec des **kits de soin** (4 secondes sans tirer).
 - **Récompenses d'élimination** : bouclier, munitions et kit de soin.
 - **Ravitaillement** pour tous les survivants toutes les 90 secondes.
+- **Minimap radar** dans le HUD, orientée selon la boussole : ta position, la zone, et tes coéquipiers en mode équipes.
+- **Bonus radar** : pendant 8 secondes, les ennemis apparaissent sur la minimap et au-dessus de leur position réelle dans la caméra, avec leur nom et leur distance, même cachés derrière un mur. Les joueurs repérés sont prévenus.
 - **Zone GPS qui rétrécit** autour du point de départ, puis **tempête finale** qui force la fin de partie.
 - **Multijoueur jusqu'à 10 joueurs**, en pair-à-pair, par lien ou code.
 - **Fil des éliminations**, indicateur de cible sous le viseur, écran de fin avec classement, kills et dégâts.
@@ -65,6 +67,10 @@ Pour essayer seul, le **mode entraînement** compte n'importe quel corps visible
 | Accueil | Salon |
 | --- | --- |
 | <img src="docs/home.png" alt="Écran d'accueil"> | <img src="docs/lobby.png" alt="Salon : code de partie, couleurs et joueurs"> |
+
+| Radar actif | |
+| --- | --- |
+| <img src="docs/radar.png" alt="Radar actif : les ennemis apparaissent sur la minimap et dans la caméra"> | La minimap en haut à gauche suit la boussole. Pendant un scan, Léa et Max sont des points de couleur sur la carte, et Sofia, cachée derrière les arbres à 60 m, est signalée dans la vue caméra. |
 
 | Lunette du sniper | Fin de partie |
 | --- | --- |
@@ -85,8 +91,9 @@ Les captures de jeu viennent du mode démo (`?demo=hud`), qui remplace la camér
 | Points de vie | 60, 100 ou 200 (au choix de l'hôte) |
 | Bouclier | 50 au départ, +25 par élimination |
 | Kits de soin | 2 au départ, 3 maximum, +50 PV chacun |
-| Élimination | +25 bouclier, +30 balles de fusil, +3 de sniper, +1 soin |
-| Ravitaillement | toutes les 90 s : munitions et +1 soin |
+| Élimination | +25 bouclier, +30 balles de fusil, +3 de sniper, +1 soin, +1 radar |
+| Ravitaillement | toutes les 90 s : munitions, +1 soin et +1 radar |
+| Radar | 1 charge au départ, 2 maximum, +1 par élimination et par ravitaillement ; scan de 8 s, portée affichée 80 m |
 | Hors zone | 5 PV par seconde |
 | Tempête finale | 4 PV par seconde pour tout le monde |
 
@@ -114,6 +121,7 @@ js/main.js            Interface, boucle de jeu, HUD, tir
 js/vision.js          Détection des corps et test de visée
 js/color.js           Reconnaissance des joueurs (tenue + GPS)
 js/compass.js         Boussole : direction visée par la caméra
+js/radar.js           Minimap et repères radar
 js/weapon3d.js        Arme en 3D à la première personne
 js/host.js            Règles de la partie (tourne chez l'hôte)
 js/net.js             Connexions pair-à-pair
@@ -145,7 +153,9 @@ La tenue décide, le GPS départage. À deux joueurs, tout corps visé est consi
 
 **Multijoueur sans serveur.** Les téléphones se parlent directement en WebRTC grâce à [PeerJS](https://peerjs.com/). Le téléphone de l'hôte fait autorité : il reçoit les tirs, calcule les dégâts, gère la zone et diffuse l'état de la partie chaque seconde. Seule la mise en relation initiale passe par le serveur public gratuit de PeerJS.
 
-**Positions.** Pendant la partie, chaque téléphone envoie sa position GPS à l'hôte toutes les 2 secondes. L'hôte s'en sert pour la zone et la redistribue aux téléphones des joueurs pour la reconnaissance. Les positions ne sont jamais affichées, ne sortent pas de la partie et ne sont pas enregistrées.
+**Positions.** Pendant la partie, chaque téléphone envoie sa position GPS à l'hôte toutes les 2 secondes. L'hôte s'en sert pour la zone et la redistribue aux téléphones des joueurs pour la reconnaissance et le radar. Les positions des ennemis ne sont affichées que pendant un scan radar. Elles ne sortent pas de la partie et ne sont pas enregistrées.
+
+**Radar.** `js/radar.js` projette les positions GPS sur la minimap (rayon de 80 m, les joueurs plus loin sont des flèches au bord) en la faisant tourner selon le cap de la boussole. Pendant un scan, chaque ennemi situé dans le champ de la caméra (environ 65°) reçoit un repère à l'horizontale qui correspond à sa direction réelle. Un ennemi déjà reconnu à l'image garde son étiquette habituelle. L'hôte décompte les charges et la durée du scan, et prévient les joueurs repérés.
 
 ## Lancer le projet en local
 
@@ -159,11 +169,11 @@ python3 -m http.server 8000
 
 Puis ouvre `http://localhost:8000`. La caméra fonctionne sur `localhost`, mais pour tester sur un téléphone il faut du HTTPS (GitHub Pages, ou un tunnel comme `cloudflared` ou `ngrok`).
 
-Le mode démo permet de travailler l'interface sans caméra ni réseau : `?demo=hud`, `?demo=scope`, `?demo=lobby`, `?demo=end`.
+Le mode démo permet de travailler l'interface sans caméra ni réseau : `?demo=hud`, `?demo=scope`, `?demo=radar`, `?demo=lobby`, `?demo=end`.
 
 ## Personnaliser le jeu
 
-Tout l'équilibrage est dans [`js/config.js`](js/config.js) : dégâts, chargeurs, cadence, dispersion et zoom de chaque arme, multiplicateurs tête/torse/membres, soins, récompenses, vitesse de la zone et de la tempête, tolérance de reconnaissance des couleurs (`COLOR_MATCH_MAX`).
+Tout l'équilibrage est dans [`js/config.js`](js/config.js) : dégâts, chargeurs, cadence, dispersion et zoom de chaque arme, multiplicateurs tête/torse/membres, soins, récompenses, radar (`radarStart`, `radarMax`, `radarTime`, `radarRange`), vitesse de la zone et de la tempête, tolérance de reconnaissance des couleurs (`COLOR_MATCH_MAX`).
 
 Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_ORDER`, un modèle `.glb` dans `assets/models/` (déclaré dans `js/weapon3d.js`) et un son dans `js/audio.js`.
 
@@ -176,6 +186,7 @@ Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_O
 - **Portée.** Sans viser, la détection fonctionne bien jusqu'à une dizaine de mètres, moins dans la pénombre. En visée, et surtout à la lunette, elle porte nettement plus loin parce que le jeu analyse le centre de l'image agrandi. La portée réelle dépend de la caméra et de la lumière.
 - **L'hôte doit rester dans la partie.** Si son téléphone se verrouille ou quitte la page, la partie s'arrête pour tout le monde.
 - **GPS.** La précision est de 5 à 15 m en extérieur et mauvaise en intérieur : désactive la zone pour jouer dedans. En intérieur, la reconnaissance repose sur la tenue seule.
+- **Radar.** Il dépend du GPS de chacun : un joueur sans GPS (ou en intérieur) n'apparaît pas, et la position affichée peut avoir 5 à 15 m d'erreur. Le bouton refuse le scan tant que ton propre GPS ne répond pas, sans consommer de charge.
 - **Triche.** Le jeu fait confiance aux téléphones des joueurs. C'est fait pour jouer entre amis.
 - **iPhone.** Pas de plein écran ni de vibrations dans Safari. « Ajouter à l'écran d'accueil » donne une vue plus immersive.
 - **Batterie.** Caméra, détection et GPS consomment beaucoup. Prévoyez de la charge.

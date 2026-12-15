@@ -8,6 +8,7 @@ import { hostSession, joinSession, normCode } from './net.js';
 import { distanceM, bearingDeg, zoneRadius } from './host.js';
 import { initCompass, getHeading } from './compass.js';
 import { createWeaponView } from './weapon3d.js';
+import { drawMinimap, drawRadarMarkers } from './radar.js';
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -359,6 +360,14 @@ function onEvent(ev) {
     if (myPlayer()?.alive) { addAmmo(RULES.supplyAmmo); play('supply'); toast('Ravitaillement · munitions et 1 kit de soin'); }
   } else if (ev.e === 'heal' && ev.id === id) {
     play('heal');
+  } else if (ev.e === 'radar') {
+    if (ev.id === id) {
+      play('radar'); buzz(40);
+      toast(`Radar actif · ennemis visibles ${Math.round(RULES.radarTime / 1000)} s`, 1800);
+    } else if (myPlayer()?.alive) {
+      const mine = myPlayer(), ally = mine.team != null && P[ev.id]?.team === mine.team;
+      if (!ally) { play('radar'); buzz([30, 60, 30]); toast(`${P[ev.id]?.name ?? '?'} a lancé un radar : tu es repéré !`, 2200); }
+    }
   }
 }
 
@@ -540,6 +549,22 @@ stage.addEventListener('contextmenu', (e) => e.preventDefault());
 $('btn-reload').onclick = startReload;
 $('btn-switch').onclick = switchWeapon;
 $('btn-aim').onclick = () => { if (local.reloading && WEAPONS[local.weapon].scope) return; local.aiming = !local.aiming; applyAim(); };
+$('btn-radar').onclick = () => {
+  const p = myPlayer();
+  if (!canPlay() || training) return;
+  if (radarLeft() > 0) return;
+  if (!(p.radar > 0)) return toast('Plus de radar. Élimine un joueur ou attends le ravitaillement.', 1600);
+  if (!myPos) return toast('GPS indisponible : le radar a besoin de ta position.', 1600);
+  session.send({ t: 'radar' });
+};
+
+// Fraction restante du scan radar en cours (0 = aucun).
+function radarLeft() {
+  const p = myPlayer();
+  if (!p?.radarUntil || !p.alive) return 0;
+  return Math.max(0, Math.min(1, (p.radarUntil - hostNow()) / RULES.radarTime));
+}
+
 $('btn-heal').onclick = () => {
   const p = myPlayer();
   if (!canPlay() || training || local.healStart) return;
@@ -562,6 +587,9 @@ function renderHud() {
   $('shield-fill').style.width = `${(p.shield / RULES.shieldMax) * 100}%`;
   $('heal-count').textContent = p.heals;
   $('btn-heal').classList.toggle('hidden', training);
+  $('btn-radar').classList.toggle('hidden', training);
+  $('radar-count').textContent = p.radar ?? 0;
+  $('btn-radar').classList.toggle('empty', !(p.radar > 0));
   $('shield-text').textContent = p.shield > 0 ? `+${Math.ceil(p.shield)}` : '';
   const located = !training && myPos && getHeading() !== null;
   $('player-tag').innerHTML = `${outfitHtml(p)}${esc(p.name)}${located ? '<svg viewBox="0 0 24 24"><use href="#i-compass"/></svg>' : ''}`;
@@ -662,6 +690,25 @@ function drawOverlay() {
     octx.fillStyle = col; octx.fillText(label, (x0 + x1) / 2, y0 - 8 / zoom);
     octx.shadowBlur = 0;
   }
+  if (!training && radarLeft() > 0) {
+    octx.translate(ox, oy);
+    drawRadarMarkers(octx, { state, myId: myId(), myPos, heading: getHeading(), viewW: vw * sc, viewH: vh * sc, fov: CAMERA_HFOV, zoom, skip: new Set(local.bodies.map((b) => b.playerId).filter(Boolean)) });
+  }
+}
+
+function renderRadar(now) {
+  const scan = training ? 0 : radarLeft();
+  const btn = $('btn-radar');
+  btn.classList.toggle('active', scan > 0);
+  $('radar-label').textContent = scan > 0 ? `${Math.ceil(scan * RULES.radarTime / 1000)} s` : 'Radar';
+  drawMinimap($('minimap'), { state, myId: myId(), myPos: training ? null : myPos, heading: getHeading(), scan, now: hostNow(), marks: mapMarks() });
+  void now;
+}
+
+// Repères fixes affichés sur la minimap (objectifs des modes de jeu) :
+// liste de { lat, lon, color, label }.
+function mapMarks() {
+  return [];
 }
 
 function loop(now) {
@@ -692,7 +739,7 @@ function loop(now) {
 
   if (session && myPos && now - local.lastPos > 2000) { local.lastPos = now; session.send({ t: 'pos', ...myPos }); }
 
-  renderProgress(now); renderClock(); drawOverlay();
+  renderProgress(now); renderClock(); drawOverlay(); renderRadar(now);
   weaponView?.setVisible(!!myPlayer()?.alive);
   weaponView?.update(now);
 }
@@ -721,6 +768,7 @@ if (params.has('demo')) {
     local, me, show, startGame, onState, onEvent, enterLobby, tryFire, applyAim, switchWeapon,
     setSession: (s) => { session = s; training = false; },
     setTraining: () => { training = true; },
+    setPos: (p) => { myPos = p; },
   }));
 }
 

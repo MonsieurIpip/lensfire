@@ -56,6 +56,7 @@ export class HostGame {
     this.s.players[id] = {
       name: clean(name, 14) || 'Joueur', color: cleanColor(color), bottom: null, host: isHost,
       hp: this.s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0,
+      radar: RULES.radarStart, radarUntil: 0,
     };
     this.seen[id] = Date.now();
     this.push();
@@ -102,6 +103,7 @@ export class HostGame {
         break;
       case 'hit': this.onHit(id, m); break;
       case 'heal': this.onHeal(id); break;
+      case 'radar': this.onRadar(id); break;
       default: break;
     }
   }
@@ -118,7 +120,7 @@ export class HostGame {
     const ids = Object.keys(s.players);
     if (s.phase !== 'lobby' || ids.length < 2) return false;
     for (const id of ids) {
-      Object.assign(s.players[id], { hp: s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0 });
+      Object.assign(s.players[id], { hp: s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0, radar: RULES.radarStart, radarUntil: 0 });
     }
     const now = Date.now();
     s.t0 = now + s.settings.hide * 1000;
@@ -137,7 +139,7 @@ export class HostGame {
     s.phase = 'lobby'; s.winner = null; s.zone = null;
     for (const [id, p] of Object.entries(s.players)) {
       if (p.gone) delete s.players[id];
-      else Object.assign(p, { hp: s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0 });
+      else Object.assign(p, { hp: s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0, radar: RULES.radarStart, radarUntil: 0 });
     }
     this.push();
   }
@@ -159,6 +161,17 @@ export class HostGame {
     p.heals--;
     p.hp = Math.min(this.s.settings.hp, p.hp + RULES.healAmount);
     this.ev({ e: 'heal', id });
+    this.push();
+  }
+
+  // Scan radar : pendant RULES.radarTime, le joueur voit les ennemis.
+  // Les joueurs repérés sont prévenus (événement radar).
+  onRadar(id) {
+    const p = this.s.players[id], now = Date.now();
+    if (this.s.phase !== 'playing' || !p.alive || !(p.radar > 0) || p.radarUntil > now) return;
+    p.radar--;
+    p.radarUntil = now + RULES.radarTime;
+    this.ev({ e: 'radar', id, until: p.radarUntil });
     this.push();
   }
 
@@ -185,6 +198,7 @@ export class HostGame {
       k.kills++;
       k.shield = Math.min(RULES.shieldMax, k.shield + RULES.killShield);
       k.heals = Math.min(RULES.healsMax, k.heals + 1);
+      k.radar = Math.min(RULES.radarMax, (k.radar || 0) + 1);
     }
     this.ev({ e: 'kill', victim: id, killer: k ? from : null, cause, head });
     this.checkEnd(id);
@@ -227,7 +241,11 @@ export class HostGame {
       }
       if (s.phase === 'playing' && now >= this.nextSupply) {
         this.nextSupply = now + RULES.supplyEvery;
-        for (const p of Object.values(s.players)) if (p.alive) p.heals = Math.min(RULES.healsMax, p.heals + 1);
+        for (const p of Object.values(s.players)) {
+          if (!p.alive) continue;
+          p.heals = Math.min(RULES.healsMax, p.heals + 1);
+          p.radar = Math.min(RULES.radarMax, (p.radar || 0) + 1);
+        }
         this.ev({ e: 'supply' });
       }
     }
