@@ -2,6 +2,10 @@
 // L'hôte fait autorité : PV, bouclier, éliminations, zone et classement.
 
 import { RULES, MAX_PLAYERS, WEAPONS, MODES, OBJ } from './config.js';
+import { NO_COLOR, SIG_BINS } from './color.js';
+
+// Signature de tenue reçue du réseau : SIG_BINS entiers entre 0 et 255.
+const cleanSig = (a) => (Array.isArray(a) && a.length === SIG_BINS && a.every((x) => Number.isFinite(x) && x >= 0 && x <= 255) && a.some((x) => x > 0) ? a.map((x) => Math.round(x)) : null);
 
 export function distanceM(a, b) {
   const R = 6371000, rad = Math.PI / 180;
@@ -60,12 +64,12 @@ export class HostGame {
   push() { this.s.now = Date.now(); this.s.pos = this.pos; this.out({ t: 'state', s: this.s }); }
   ev(e) { this.out({ t: 'ev', ...e }); }
 
-  join(id, name, color, isHost = false) {
+  join(id, name, isHost = false) {
     if (this.s.players[id]) return true;
     if (this.s.phase !== 'lobby') { this.out({ t: 'reject', reason: 'La partie a déjà commencé.' }, id); return false; }
     if (Object.keys(this.s.players).length >= MAX_PLAYERS) { this.out({ t: 'reject', reason: 'La partie est pleine.' }, id); return false; }
     this.s.players[id] = {
-      name: clean(name, 14) || 'Joueur', color: cleanColor(color), bottom: null, host: isHost, team: this.smallerTeam(),
+      name: clean(name, 14) || 'Joueur', color: [...NO_COLOR], bottom: null, sig: null, gps: false, host: isHost, team: this.smallerTeam(),
       caps: 0, hillTime: 0, respawnAt: 0,
       hp: this.s.settings.hp, shield: RULES.shieldMax, alive: true, kills: 0, dmg: 0, heals: RULES.healsStart, place: 0,
       radar: RULES.radarStart, radarUntil: 0,
@@ -102,14 +106,14 @@ export class HostGame {
     if (!p || !m) return;
     this.seen[id] = Date.now();
     switch (m.t) {
-      case 'color':
-        if (this.s.phase === 'lobby') { p.color = cleanColor(m.color); p.bottom = null; this.push(); }
-        break;
       case 'outfit': {
-        // Tenue scannée (haut + bas). Un joueur peut scanner la tenue d'un autre.
+        // Tenue scannée : couleurs dominantes (affichage) et signature (reconnaissance).
+        // Un joueur peut scanner la tenue d'un autre.
         const target = this.s.players[m.target] || p;
-        if (this.s.phase === 'lobby' && isColor(m.top)) {
+        const top = cleanSig(m.sig?.top);
+        if (this.s.phase === 'lobby' && isColor(m.top) && top) {
           target.color = cleanColor(m.top); target.bottom = isColor(m.bottom) ? cleanColor(m.bottom) : null;
+          target.sig = { top, bottom: cleanSig(m.sig?.bottom) };
           this.push();
         }
         break;
@@ -118,7 +122,12 @@ export class HostGame {
         if (this.s.phase === 'lobby') { p.name = clean(m.name, 14) || p.name; this.push(); }
         break;
       case 'pos':
-        if (Number.isFinite(m.lat) && Number.isFinite(m.lon)) this.pos[id] = { lat: m.lat, lon: m.lon };
+        if (Number.isFinite(m.lat) && Number.isFinite(m.lon)) {
+          const acc = Number.isFinite(m.acc) ? Math.max(1, Math.min(500, m.acc)) : 30;
+          this.pos[id] = { lat: m.lat, lon: m.lon, acc, t: Date.now() };
+          // Dans le salon, on prévient tout le monde dès qu'un joueur a son GPS.
+          if (!p.gps) { p.gps = true; if (this.s.phase === 'lobby') this.push(); }
+        }
         break;
       case 'team':
         if (this.s.phase === 'lobby') { p.team = m.team === 1 ? 1 : 0; this.push(); }
@@ -193,7 +202,6 @@ export class HostGame {
     s.winner = null; s.winTeam = null;
     s.phase = 'countdown';
     this.nextSupply = s.t0 + RULES.supplyEvery;
-    this.pos = {};
     this.push();
     return true;
   }
@@ -292,6 +300,10 @@ export class HostGame {
     // Joueurs qui ne répondent plus (téléphone verrouillé, réseau coupé…).
     for (const [id, p] of Object.entries(s.players)) {
       if (!p.host && !p.gone && now - (this.seen[id] || 0) > 20000) this.leave(id);
+    }
+    // GPS perdu depuis un moment : on le signale (la dernière position reste connue).
+    for (const [id, p] of Object.entries(s.players)) {
+      if (p.gps && now - (this.pos[id]?.t || 0) > 20000) p.gps = false;
     }
     if (s.phase === 'countdown' && now >= s.t0) { s.phase = 'playing'; this.checkEnd(null); }
     if (s.phase === 'playing' && isTeamMode(s)) {

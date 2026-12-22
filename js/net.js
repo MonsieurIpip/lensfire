@@ -22,7 +22,7 @@ function openPeer(id) {
 // Une session expose : id, code, isHost, send(msg), close(), et les callbacks
 // onState(state), onEvent(ev), onClose(raison).
 
-export async function hostSession(name, color) {
+export async function hostSession(name) {
   let peer, code;
   for (let i = 0; i < 4 && !peer; i++) {
     code = randomCode();
@@ -46,7 +46,7 @@ export async function hostSession(name, color) {
     }
   });
   session.game = game;
-  game.join('host', name, color, true);
+  game.join('host', name, true);
 
   peer.on('connection', (conn) => {
     conn.on('open', () => conns.set(conn.peer, conn));
@@ -54,7 +54,7 @@ export async function hostSession(name, color) {
       if (!m || typeof m !== 'object') return;
       if (m.t === 'hello') {
         conns.set(conn.peer, conn);
-        if (!game.join(conn.peer, m.name, m.color)) setTimeout(() => conn.close(), 500);
+        if (!game.join(conn.peer, m.name)) setTimeout(() => conn.close(), 500);
       } else game.handle(conn.peer, m);
     });
     const bye = () => { conns.delete(conn.peer); game.leave(conn.peer); };
@@ -74,7 +74,7 @@ export async function hostSession(name, color) {
   return session;
 }
 
-export async function joinSession(code, name, color) {
+export async function joinSession(code, name) {
   const peer = await openPeer(null);
   const session = { id: peer.id, code, isHost: false, onState: null, onEvent: null, onClose: null, closed: false };
 
@@ -97,7 +97,7 @@ export async function joinSession(code, name, color) {
       if (!settled) { clearTimeout(to); fail(err); }
     });
     conn.on('open', () => {
-      conn.send({ t: 'hello', name, color });
+      conn.send({ t: 'hello', name });
       ping = setInterval(() => { if (conn.open) conn.send({ t: 'ping' }); }, 4000);
       watch = setInterval(() => { if (Date.now() - lastMsg > 12000) end('Connexion avec l\'hôte perdue.'); }, 2000);
     });

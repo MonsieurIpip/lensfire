@@ -1,6 +1,6 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '1.2.0';
+export const VERSION = '1.3.0';
 
 // Préfixe des identifiants PeerJS (évite les collisions avec d'autres applis).
 export const PEER_PREFIX = 'lensfire-v1-';
@@ -13,24 +13,28 @@ export const ICE_SERVERS = [
   { urls: 'stun:stun.cloudflare.com:3478' },
 ];
 
-// Deux modèles MediaPipe Pose : « full » est plus précis (meilleur de loin et de
-// profil), « lite » est plus rapide. Le jeu démarre en « full » et bascule tout
-// seul en « lite » si le téléphone ne suit pas.
+// Modèles de détection (tous embarqués, aucun téléchargement externe) :
+//   detector : EfficientDet-Lite0, repère les personnes de près comme de loin
+//   full / lite : MediaPipe Pose, affine la tête et les membres de la cible visée
 export const MODELS = {
+  detector: new URL('../vendor/models/efficientdet_lite0.tflite', import.meta.url).href,
   full: new URL('../vendor/models/pose_landmarker_full.task', import.meta.url).href,
   lite: new URL('../vendor/models/pose_landmarker_lite.task', import.meta.url).href,
 };
 export const DETECTION = {
-  slowMs: 95,        // au-delà de ce temps moyen par image, on passe au modèle lite
-  slowFrames: 25,    // nombre d'images mesurées avant de décider
-  minConfidence: 0.4,
-  keepMs: 350,       // durée pendant laquelle un corps perdu reste affiché
-  zoomFrom: 1.25,    // en visée, on analyse seulement le centre de l'image
+  minScore: 0.32,    // confiance minimale du détecteur de personnes
+  sureScore: 0.5,    // au-delà, une personne est affichée dès la première image
+  focusZoom: 3,      // zoom d'analyse sur le centre de l'image (portée)
+  scopeZoom: 5,      // idem dans la lunette du sniper
+  keepMs: 650,       // durée pendant laquelle un corps perdu reste suivi
+  poseKeepMs: 700,   // durée de validité d'une pose
+  slowMs: 110,       // au-delà de ce temps moyen par image, la pose est allégée
+  fov: 65,           // champ de vision horizontal approximatif de la caméra (degrés)
+  aimAssist: 0.011,  // marge de tir sur les cibles lointaines (fraction de la hauteur d'image)
 };
 export const WASM_URL = new URL('../vendor/tasks-vision/wasm', import.meta.url).href;
 
 export const MAX_PLAYERS = 10;
-export const MAX_BODIES = 5;
 
 // spread : dispersion en fraction de la hauteur de l'image (divisée par 2 en visée).
 export const WEAPONS = {
@@ -86,5 +90,6 @@ export const OBJ = {
   hillTarget: 120,       // points (1 par seconde de contrôle) pour gagner
 };
 
-// Seuil de ressemblance des couleurs (0 = identique, 1+ = très différent).
-export const COLOR_MATCH_MAX = 0.45;
+// Seuil de ressemblance entre une tenue observée et une tenue scannée
+// (0 = identique, 1 = rien en commun).
+export const OUTFIT_MATCH_MAX = 0.3;

@@ -1,12 +1,13 @@
 // Lensfire : interface, boucle de jeu et HUD.
 
-import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, COLOR_MATCH_MAX, VERSION, MODES, TEAMS, OBJ } from './config.js';
-import { PALETTE, css, colorDist, matchPlayer } from './color.js';
+import { WEAPONS, WEAPON_ORDER, HIT_MULT, RULES, OUTFIT_MATCH_MAX, DETECTION, VERSION, MODES, TEAMS, OBJ } from './config.js';
+import { css, NO_COLOR, matchPlayer, outfitDist, packSig, unpackSig } from './color.js';
 import { unlockAudio, play, buzz } from './audio.js';
-import { initVision, visionReady, detect, hitTest, scanOutfit, voteIdentity } from './vision.js';
+import { initVision, visionReady, detect, currentBodies, hitTest, scanOutfit, voteIdentity, resetTracking } from './vision.js';
 import { hostSession, joinSession, normCode } from './net.js';
 import { distanceM, bearingDeg, zoneRadius, isTeamMode } from './host.js';
-import { initCompass, getHeading } from './compass.js';
+import { initCompass, getHeading, getAngles } from './compass.js';
+import { startGeo, getPos, geoStatus, onGeo, waitPos, fakePos } from './geo.js';
 import { createWeaponView } from './weapon3d.js';
 import { drawMinimap, drawRadarMarkers } from './radar.js';
 
@@ -26,12 +27,12 @@ const store = {
 
 const me = {
   name: store.get('name', ''),
-  color: store.get('color', PALETTE[Math.floor(Math.random() * PALETTE.length)].rgb),
-  bottom: store.get('bottom', null),
+  // Tenue scannée : { top, bottom } couleurs dominantes, sig = signature envoyée à l'hôte.
+  outfit: store.get('outfit', null),
 };
+const myColor = () => me.outfit?.top || NO_COLOR;
 
-// Champ de vision horizontal approximatif de la caméra arrière (degrés).
-const CAMERA_HFOV = 65;
+const CAMERA_HFOV = DETECTION.fov;
 
 const outfitHtml = (p, cls = '') => `<span class="outfit ${cls}"><i style="background:${css(p.color)}"></i><i ${p.bottom ? `style="background:${css(p.bottom)}"` : 'class="none"'}></i></span>`;
 let weaponView = null;
@@ -40,8 +41,7 @@ let session = null;     // connexion multijoueur (null en entraînement)
 let state = null;       // dernier état reçu de l'hôte
 let training = false;
 let stream = null;
-let myPos = null;
-let geoWatch = null;
+let myPos = null;      // position GPS filtrée { lat, lon, acc }, tenue à jour par geo.js
 let wakeLock = null;
 let quitArmed = 0;
 
@@ -97,7 +97,7 @@ async function ensureCamera() {
   try {
     stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
     });
   } catch {
     throw new Error('Impossible d\'accéder à la caméra. Autorise-la dans les réglages du navigateur puis recharge la page.');
@@ -138,9 +138,9 @@ function bindSession(s) {
 
 $('btn-create').onclick = async () => {
   unlockAudio(); initCompass(); const name = readName(); if (!name) return;
-  goFullscreen(); loading('Création de la partie…');
+  startGeo(); goFullscreen(); loading('Création de la partie…');
   try {
-    bindSession(await hostSession(name, me.color));
+    bindSession(await hostSession(name));
     sendMyOutfit(); enterLobby(); onState(session.game.s);
   } catch (err) { show('home'); $('home-error').textContent = netError(err); }
 };
@@ -149,19 +149,19 @@ $('btn-join').onclick = async () => {
   unlockAudio(); const name = readName(); if (!name) return;
   const code = normCode($('in-code').value);
   if (code.length !== 5) { $('home-error').textContent = 'Entre le code à 5 caractères.'; return; }
-  initCompass(); goFullscreen(); loading('Connexion à la partie…');
+  initCompass(); startGeo(); goFullscreen(); loading('Connexion à la partie…');
   try {
-    bindSession(await joinSession(code, name, me.color));
+    bindSession(await joinSession(code, name));
     sendMyOutfit(); enterLobby(); onState(session.lastState);
   } catch (err) { show('home'); $('home-error').textContent = netError(err); }
 };
 
 $('btn-training').onclick = () => {
-  unlockAudio(); goFullscreen();
+  unlockAudio(); initCompass(); goFullscreen();
   training = true; session = null;
   state = {
     phase: 'playing', settings: { hp: 100, duration: 0 }, zone: null, t0: Date.now(), stormAt: Infinity, now: Date.now(),
-    players: { me: { name: me.name || 'Moi', color: me.color, bottom: me.bottom, hp: 100, shield: RULES.shieldMax, alive: true, kills: 0, heals: 0, dmg: 0 } },
+    players: { me: { name: me.name || 'Moi', color: myColor(), bottom: me.outfit?.bottom || null, hp: 100, shield: RULES.shieldMax, alive: true, kills: 0, heals: 0, dmg: 0 } },
   };
   local.clockOffset = 0;
   startGame();
@@ -188,26 +188,23 @@ function enterLobby() {
 }
 
 function renderColors() {
-  const grid = $('color-grid'); grid.innerHTML = '';
-  for (const c of PALETTE) {
-    const b = document.createElement('button');
-    b.style.background = css(c.rgb); b.title = c.name; b.setAttribute('aria-label', c.name);
-    if (c.rgb.join() === me.color.join()) b.classList.add('sel');
-    b.onclick = () => setColor(c.rgb);
-    grid.appendChild(b);
-  }
-  $('my-color-preview').innerHTML = outfitHtml(me).replace(/^<span[^>]*>|<\/span>$/g, '');
-}
-
-// Couleur choisie à la main : on ne connaît que le haut.
-function setColor(rgb) {
-  me.color = rgb; me.bottom = null; store.set('color', rgb); store.set('bottom', null);
-  renderColors();
-  session?.send({ t: 'color', color: rgb });
+  const o = me.outfit;
+  $('my-color-preview').innerHTML = `<i ${o ? `style="background:${css(o.top)}"` : 'class="none"'}></i><i ${o?.bottom ? `style="background:${css(o.bottom)}"` : 'class="none"'}></i>`;
+  $('outfit-hint').textContent = o
+    ? 'Tenue enregistrée. Rescanne-la si tu changes de haut ou si la lumière change beaucoup.'
+    : 'Demande à un joueur de te scanner (ou pose ton téléphone et recule) : sans tenue scannée, le jeu ne peut pas te reconnaître.';
 }
 
 function sendMyOutfit() {
-  if (me.bottom) session?.send({ t: 'outfit', target: session.id, top: me.color, bottom: me.bottom });
+  const o = me.outfit;
+  if (o?.sig?.top) session?.send({ t: 'outfit', target: session.id, top: o.top, bottom: o.bottom, sig: o.sig });
+}
+
+// Deux tenues scannées se ressemblent-elles trop pour être distinguées ?
+function outfitsClash(a, b) {
+  if (!a?.sig || !b?.sig) return false;
+  const d = outfitDist({ top: unpackSig(a.sig.top), bottom: unpackSig(a.sig.bottom) }, { top: unpackSig(b.sig.top), bottom: unpackSig(b.sig.bottom) });
+  return d !== null && d < OUTFIT_MATCH_MAX * 0.6;
 }
 
 function renderLobby() {
@@ -217,13 +214,12 @@ function renderLobby() {
   let clash = false;
   for (const id of ids) {
     const p = state.players[id];
-    const close = ids.some((o) => o !== id && colorDist(p.color, state.players[o].color) < COLOR_MATCH_MAX
-      && (!p.bottom || !state.players[o].bottom || colorDist(p.bottom, state.players[o].bottom) < COLOR_MATCH_MAX));
+    const close = ids.some((o) => o !== id && outfitsClash(p, state.players[o]));
     clash ||= close;
     const li = document.createElement('li');
-    if (close) li.classList.add('warn');
+    if (close || !p.sig) li.classList.add('warn');
     if (id === myId()) li.classList.add('me');
-    const tag = close ? 'Tenue trop proche d\'une autre' : !p.bottom ? 'Tenue à scanner' : p.host ? 'Hôte' : 'Prêt';
+    const tag = close ? 'Tenue trop proche d\'une autre' : !p.sig ? 'Tenue à scanner' : !p.gps ? 'Sans GPS' : p.host ? 'Hôte' : 'Prêt';
     const team = teamMode() ? `<span class="team-dot" style="background:${teamCss(p.team)}" title="${teamName(p.team)}"></span>` : '';
     li.innerHTML = `${team}${outfitHtml(p)}<b>${esc(p.name)}</b>${p.host && tag !== 'Hôte' ? '<span class="muted">hôte</span>' : ''}<span class="tag">${tag}</span>`;
     li.dataset.team = teamMode() ? p.team : '';
@@ -247,8 +243,8 @@ function renderLobby() {
   $('field-zone').classList.toggle('hidden', teamMode());
   // Si l'hôte a enregistré ma tenue (scannée par un autre joueur), je la garde.
   const mine = state.players[myId()];
-  if (mine && (mine.color.join() !== me.color.join() || String(mine.bottom) !== String(me.bottom))) {
-    me.color = mine.color; me.bottom = mine.bottom; store.set('color', me.color); store.set('bottom', me.bottom);
+  if (mine?.sig && JSON.stringify(mine.sig) !== JSON.stringify(me.outfit?.sig)) {
+    me.outfit = { top: mine.color, bottom: mine.bottom, sig: mine.sig }; store.set('outfit', me.outfit);
     renderColors();
   }
   void clash;
@@ -285,7 +281,7 @@ $('btn-point').onclick = async () => {
   $('btn-point-text').textContent = 'Position GPS…';
   const pos = await getPosition();
   b.disabled = false;
-  if (!pos) { $('lobby-error').textContent = 'GPS indisponible. Autorise la localisation et réessaie dehors.'; renderObjectiveLobby(); return; }
+  if (!pos) { $('lobby-error').textContent = `${geoStatus().text}.`; renderObjectiveLobby(); return; }
   $('lobby-error').textContent = '';
   session?.send({ t: 'point', kind: state.settings.mode === 'ctf' ? 'flag' : 'hill', ...pos });
   toast('Point GPS enregistré');
@@ -305,16 +301,24 @@ for (const [id, key] of [['set-duration', 'duration'], ['set-zone', 'zone'], ['s
 }
 $('set-mode').onchange = () => session?.game?.setSettings({ mode: $('set-mode').value });
 
-function getPosition(timeout = 8000) {
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(null);
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
-      () => resolve(null),
-      { enableHighAccuracy: true, timeout, maximumAge: 5000 },
-    );
-  });
+// Position GPS exploitable, ou null. Attend le premier point s'il n'est pas encore arrivé.
+const getPosition = (timeout = 20000) => waitPos(timeout, 35).then((p) => (p ? { lat: p.lat, lon: p.lon } : null));
+
+// Le GPS tourne en continu dès le salon : on garde la position à jour, on
+// l'envoie à l'hôte une fois par seconde et on affiche son état.
+function renderGps() {
+  const g = geoStatus();
+  const el = $('gps-status');
+  if (el) { el.textContent = g.text; el.dataset.state = g.state === 'ok' ? (g.good ? 'ok' : 'weak') : g.state; }
+  const hud = $('gps-chip');
+  if (hud) { hud.textContent = g.short; hud.dataset.state = g.state === 'ok' ? (g.good ? 'ok' : 'weak') : g.state; }
 }
+onGeo(() => { myPos = getPos(); renderGps(); });
+setInterval(() => {
+  myPos = getPos();
+  if (session && myPos) session.send({ t: 'pos', lat: myPos.lat, lon: myPos.lon, acc: myPos.acc });
+  renderGps();
+}, 1000);
 
 $('btn-start').onclick = async () => {
   if (!session?.isHost) return;
@@ -325,8 +329,8 @@ $('btn-start').onclick = async () => {
   let center = null;
   if (team || g.s.settings.zone > 0) {
     $('btn-start').disabled = true; $('btn-start').textContent = 'Position GPS…';
-    center = await getPosition();
-    if (!center && !team) $('lobby-error').textContent = 'GPS indisponible : la partie se joue sans zone.';
+    center = await getPosition(12000);
+    if (!center && !team) toast('GPS indisponible : la partie se joue sans zone.', 3000);
   }
   const problem = g.startProblem(center);
   if (problem || !g.start(center)) { $('lobby-error').textContent = problem || 'Impossible de lancer la partie.'; renderLobby(); }
@@ -335,34 +339,41 @@ $('btn-start').onclick = async () => {
 $('btn-leave').onclick = () => { session?.close(); session = null; state = null; show('home'); };
 
 // ---------- Scan d'une tenue ----------
-// On vise un joueur : la détection du corps relève la couleur du haut et du bas.
+// On vise un joueur : le jeu relève les couleurs de son haut et de son bas sur
+// plusieurs images et en tire la signature qui servira à le reconnaître.
+const SCAN_FRAMES = 6;
 let scanTimer = 0, scanned = null;
 $('btn-scan').onclick = async () => {
   try { await ensureCamera(); } catch (err) { $('lobby-error').textContent = err.message; return; }
   const sv = $('scan-video'); sv.srcObject = stream; sv.play().catch(() => {});
   const sel = $('scan-target');
   sel.innerHTML = Object.entries(state.players).map(([id, p]) => `<option value="${esc(id)}">${esc(p.name)}${id === myId() ? ' (moi)' : ''}</option>`).join('');
-  sel.value = myId();
+  // Par défaut, le premier joueur dont la tenue manque (on scanne rarement soi-même).
+  sel.value = Object.keys(state.players).find((id) => id !== myId() && !state.players[id].sig) || myId();
   scanned = null; $('btn-scan-ok').disabled = true;
   $('scan-preview').innerHTML = '<i class="none"></i><i class="none"></i>';
   show('scan');
+  resetTracking();
   initVision().catch(() => {});
   scanTimer = setInterval(() => {
     const status = $('scan-status');
     if (!visionReady()) { status.textContent = 'Chargement de la détection…'; return; }
     const o = sv.readyState >= 2 ? scanOutfit(sv) : null;
     if (!o) { status.textContent = 'Personne en vue. Recule pour voir le joueur de la tête aux genoux.'; return; }
-    scanned = o; $('btn-scan-ok').disabled = false;
-    status.textContent = o.bottom ? 'Tenue détectée. Valide quand les couleurs sont bonnes.' : 'Haut détecté. Recule un peu pour voir aussi le bas.';
     $('scan-preview').innerHTML = `<i style="background:${css(o.top)}"></i><i ${o.bottom ? `style="background:${css(o.bottom)}"` : 'class="none"'}></i>`;
-  }, 200);
+    if (o.samples < SCAN_FRAMES) { status.textContent = `Analyse de la tenue… ${Math.round(o.samples / SCAN_FRAMES * 100)} %`; return; }
+    scanned = o; $('btn-scan-ok').disabled = false;
+    status.textContent = o.bottom ? 'Tenue relevée. Tu peux valider.' : 'Haut relevé. Recule un peu pour voir aussi le bas, ou valide.';
+  }, 160);
 };
-function closeScan() { clearInterval(scanTimer); $('scan-video').srcObject = null; show('lobby'); }
+function closeScan() { clearInterval(scanTimer); $('scan-video').srcObject = null; resetTracking(); show('lobby'); }
 $('btn-scan-ok').onclick = () => {
   if (scanned) {
     const target = $('scan-target').value;
-    if (target === myId()) { me.color = scanned.top; me.bottom = scanned.bottom; store.set('color', me.color); store.set('bottom', me.bottom); renderColors(); }
-    session?.send({ t: 'outfit', target, top: scanned.top, bottom: scanned.bottom });
+    const outfit = { top: scanned.top, bottom: scanned.bottom, sig: { top: packSig(scanned.sig.top), bottom: packSig(scanned.sig.bottom) } };
+    if (target === myId()) { me.outfit = outfit; store.set('outfit', outfit); renderColors(); }
+    session?.send({ t: 'outfit', target, ...outfit });
+    toast(`Tenue de ${state.players[target]?.name ?? '?'} enregistrée`);
   }
   closeScan();
 };
@@ -488,12 +499,7 @@ async function startGame() {
   } catch (err) {
     toast(err.message || 'Erreur de chargement de la détection.', 8000);
   }
-  if (session && navigator.geolocation && geoWatch === null) {
-    geoWatch = navigator.geolocation.watchPosition(
-      (p) => { myPos = { lat: p.coords.latitude, lon: p.coords.longitude }; },
-      () => {}, { enableHighAccuracy: true, maximumAge: 2000 },
-    );
-  }
+  if (session) startGeo();
 }
 
 function leaveGame() {
@@ -502,8 +508,6 @@ function leaveGame() {
   document.body.classList.remove('in-game', 'dead', 'low-hp', 'aiming', 'scoped');
   $('stage').classList.add('hidden');
   $('view').style.transform = '';
-  if (geoWatch !== null) { navigator.geolocation.clearWatch(geoWatch); geoWatch = null; }
-  myPos = null;
   wakeLock?.release?.().catch(() => {});
 }
 
@@ -604,7 +608,7 @@ function tryFire() {
   const { w: vw, h: vh } = local.frame;
   const spread = (local.aiming ? (w.scope ? 0 : w.spread * 0.5) : w.spread) * vh;
   const ang = Math.random() * Math.PI * 2, rad = Math.sqrt(Math.random()) * spread;
-  const hit = hitTest(local.bodies, vw / 2 + Math.cos(ang) * rad, vh / 2 + Math.sin(ang) * rad);
+  const hit = hitTest(local.bodies, vw / 2 + Math.cos(ang) * rad, vh / 2 + Math.sin(ang) * rad, vh * DETECTION.aimAssist);
   if (hit) {
     const head = hit.zone === 'head';
     const dmg = Math.round(w.dmg * HIT_MULT[hit.zone]);
@@ -618,7 +622,7 @@ function tryFire() {
     } else if (hit.body.playerId) {
       session.send({ t: 'hit', target: hit.body.playerId, dmg, head, weapon: k });
     } else {
-      toast('Joueur non reconnu : sa couleur ne correspond à personne.', 1200);
+      toast('Joueur non reconnu : sa tenue ne correspond à personne.', 1200);
       if (local.ammo[k] === 0) startReload();
       return;
     }
@@ -646,7 +650,7 @@ $('btn-radar').onclick = () => {
   if (!canPlay() || training) return;
   if (radarLeft() > 0) return;
   if (!(p.radar > 0)) return toast('Plus de radar. Élimine un joueur ou attends le ravitaillement.', 1600);
-  if (!myPos) return toast('GPS indisponible : le radar a besoin de ta position.', 1600);
+  if (!myPos) return toast(`${geoStatus().text}. Le radar a besoin de ta position.`, 2400);
   session.send({ t: 'radar' });
 };
 
@@ -799,18 +803,25 @@ function identify(bodies) {
   // GPS + boussole : où se trouve chaque adversaire par rapport à moi ?
   const heading = getHeading();
   const located = myPos && heading !== null;
+  const now = hostNow();
   const cands = Object.entries(state.players).filter(([pid, p]) => pid !== id && p.alive).map(([pid, p]) => {
-    const pos = located ? state.pos?.[pid] : null;
-    return { id: pid, color: p.color, bottom: p.bottom, bearing: pos ? bearingDeg(myPos, pos) : null, dist: pos ? distanceM(myPos, pos) : 0 };
+    // Position trop ancienne : on ne s'y fie pas.
+    const pos = located && state.pos?.[pid] && now - (state.pos[pid].t ?? now) < 12000 ? state.pos[pid] : null;
+    return {
+      id: pid, sig: p.sig ? { top: unpackSig(p.sig.top), bottom: unpackSig(p.sig.bottom) } : null,
+      bearing: pos ? bearingDeg(myPos, pos) : null, dist: pos ? distanceM(myPos, pos) : 0,
+      acc: pos ? Math.hypot(myPos.acc || 10, pos.acc || 10) : 0,
+    };
   });
   for (const b of bodies) {
     if (b.fixedId !== undefined) { b.playerId = b.fixedId; continue; }
     // Direction dans laquelle on voit ce corps : cap de la caméra + décalage dans l'image.
     const aim = located ? (heading + (((b.sh.x + b.hip.x) / 2) / local.frame.w - 0.5) * CAMERA_HFOV + 360) % 360 : null;
-    // Corps perdu de vue depuis un instant : on garde l'identité déjà votée.
-    const seen = b.stale ? null : matchPlayer(b, cands, COLOR_MATCH_MAX, aim)?.id ?? null;
+    // Corps non revu sur cette image : on garde l'identité déjà votée.
+    const seen = b.stale ? null : matchPlayer(b, cands, OUTFIT_MATCH_MAX, aim)?.id ?? null;
     const voted = voteIdentity(b, seen);
     b.playerId = voted && state.players[voted]?.alive ? voted : seen;
+    if (b.track) b.track.pid = b.playerId;
   }
 }
 
@@ -882,14 +893,20 @@ function loop(now) {
 
   if (local.fakeBodies) {
     local.bodies = local.fakeBodies; identify(local.bodies);
-  } else if (visionReady() && video.readyState >= 2 && now - local.lastDetect >= 40) {
-    local.lastDetect = now;
-    local.frame = { w: video.videoWidth, h: video.videoHeight };
-    local.bodies = detect(video, local.aiming ? WEAPONS[local.weapon].zoom : 1); identify(local.bodies);
+  } else if (visionReady() && video.readyState >= 2) {
+    const ang = getAngles();
+    if (now - local.lastDetect >= 45) {
+      local.lastDetect = now;
+      local.frame = { w: video.videoWidth, h: video.videoHeight };
+      local.bodies = detect(video, { scoped: local.aiming && WEAPONS[local.weapon].scope, ang }); identify(local.bodies);
+    } else {
+      // Entre deux analyses, les cadres suivent les mouvements de la caméra.
+      local.bodies = currentBodies(ang);
+    }
   }
 
   // Cible sous le viseur
-  const aim = hitTest(local.bodies, local.frame.w / 2, local.frame.h / 2);
+  const aim = hitTest(local.bodies, local.frame.w / 2, local.frame.h / 2, local.frame.h * DETECTION.aimAssist);
   const tp = aim?.body.playerId && state.players[aim.body.playerId];
   const ally = !training && tp && isAlly(aim.body.playerId);
   $('crosshair').classList.toggle('on-target', !!aim && (training || !!tp) && !ally);
@@ -904,8 +921,6 @@ function loop(now) {
   if (local.reloading && now >= local.reloadUntil) finishReload();
   if (local.healStart && now - local.healStart >= RULES.healTime) { local.healStart = 0; session?.send({ t: 'heal' }); }
   if (local.healStart && !canPlay()) local.healStart = 0;
-
-  if (session && myPos && now - local.lastPos > 2000) { local.lastPos = now; session.send({ t: 'pos', ...myPos }); }
 
   renderProgress(now); renderClock(); drawOverlay(); renderRadar(now);
   weaponView?.setVisible(!!myPlayer()?.alive);
@@ -957,7 +972,7 @@ if (params.has('demo')) {
     local, me, show, startGame, onState, onEvent, enterLobby, tryFire, applyAim, switchWeapon,
     setSession: (s) => { session = s; training = false; },
     setTraining: () => { training = true; },
-    setPos: (p) => { myPos = p; },
+    setPos: (p) => { fakePos(p); myPos = getPos(); },
   }));
 }
 
