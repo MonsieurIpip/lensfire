@@ -552,7 +552,7 @@ function startReload() {
   if (local.reloading || local.ammo[k] >= w.mag || local.reserve[k] <= 0 || !canPlay()) return;
   local.reloading = true; local.reloadStart = performance.now(); local.reloadUntil = local.reloadStart + w.reload;
   local.healStart = 0;
-  weaponView?.setReloading(true); play('reload');
+  weaponView?.setReloading(true); play('reload', k);
   if (local.aiming && w.scope) { local.aiming = false; applyAim(); }
 }
 
@@ -561,7 +561,7 @@ function finishReload() {
   const n = Math.min(w.mag - local.ammo[k], local.reserve[k]);
   local.ammo[k] += n; local.reserve[k] -= n;
   local.reloading = false;
-  weaponView?.setReloading(false); play('reload'); renderAmmo();
+  weaponView?.setReloading(false); play('reloadEnd', k); renderAmmo();
 }
 
 function switchWeapon() {

@@ -1,6 +1,6 @@
 // Réglages du jeu. Tout ce qui touche à l'équilibrage se trouve ici.
 
-export const VERSION = '1.3.0';
+export const VERSION = '1.4.0';
 
 // Préfixe des identifiants PeerJS (évite les collisions avec d'autres applis).
 export const PEER_PREFIX = 'lensfire-v1-';
