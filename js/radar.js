@@ -118,7 +118,7 @@ export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now
     c.beginPath(); c.arc(cx, cy, R - 1.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * scan); c.stroke();
   }
   const na = rot * RAD;
-  c.font = '800 10px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.font = '800 10px "Barlow Condensed", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.fillStyle = '#ff4d2e';
   c.fillText('N', cx + Math.sin(na) * (R - 9), cy - Math.cos(na) * (R - 9));
 
@@ -127,7 +127,7 @@ export function drawMinimap(canvas, { state, myId, myPos, heading, scan = 0, now
   c.beginPath(); c.moveTo(cx, cy - 7); c.lineTo(cx + 5, cy + 5); c.lineTo(cx, cy + 2.5); c.lineTo(cx - 5, cy + 5); c.closePath(); c.fill(); c.stroke();
 
   if (!myPos) {
-    c.fillStyle = 'rgba(255,255,255,.7)'; c.font = '700 9px system-ui, sans-serif';
+    c.fillStyle = 'rgba(255,255,255,.7)'; c.font = '700 9px "Barlow Condensed", system-ui, sans-serif';
     c.fillText('SANS GPS', cx, cy + 20);
   }
 }
@@ -152,9 +152,9 @@ export function drawRadarMarkers(ctx, { state, myId, myPos, heading, viewW, view
     ctx.fill(); ctx.stroke();
     ctx.shadowBlur = 0; ctx.lineJoin = 'round';
     ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 3 * s;
-    ctx.font = `800 ${13 * s}px system-ui, sans-serif`;
+    ctx.font = `800 ${13 * s}px "Barlow Condensed", system-ui, sans-serif`;
     ctx.strokeText(t.name, x, y - 10 * s); ctx.fillText(t.name, x, y - 10 * s);
-    ctx.font = `700 ${11 * s}px system-ui, sans-serif`; ctx.fillStyle = '#fff';
+    ctx.font = `700 ${11 * s}px "Barlow Condensed", system-ui, sans-serif`; ctx.fillStyle = '#fff';
     ctx.strokeText(`${Math.round(t.dist)} m`, x, y - 24 * s); ctx.fillText(`${Math.round(t.dist)} m`, x, y - 24 * s);
   }
   ctx.restore();

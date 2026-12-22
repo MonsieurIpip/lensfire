@@ -31,10 +31,10 @@ Lensfire est un jeu de tir en réalité augmentée qui se joue **dans le navigat
 
 ## Comment on joue
 
-1. **Chacun vient avec une tenue reconnaissable.** Le jeu identifie chaque joueur à sa tenue (haut et bas), aidé par le GPS et la boussole. Des hauts de couleurs bien différentes donnent le meilleur résultat.
+1. **Chacun vient avec une tenue reconnaissable.** Le jeu identifie chaque joueur à sa tenue scannée (haut et bas), aidé par le GPS et la boussole. Des hauts de couleurs bien différentes donnent le meilleur résultat.
 2. Un joueur ouvre le jeu, entre son pseudo et touche **Créer une partie**. Il obtient un code à 5 caractères et un bouton **Partager le lien**.
 3. Les autres ouvrent le lien (ou tapent le code) et arrivent dans le salon.
-4. Dans le salon, touche **Scanner une tenue**, vise un joueur de la tête aux genoux, choisis son nom et valide. Faites-le pour chaque joueur. À défaut, chacun peut choisir la couleur de son haut dans la palette.
+4. Dans le salon, touche **Scanner une tenue**, cadre un joueur de la tête aux genoux, choisis son nom et valide. Faites-le pour chaque joueur : chaque ligne du salon indique si la tenue est scannée et si le GPS du joueur répond.
 5. L'hôte choisit le **mode de jeu**, règle la partie (durée, zone, points de vie, temps pour se cacher) et la lance.
 6. Tout le monde se disperse pendant le compte à rebours, puis c'est parti : **vise un corps, touche l'écran pour tirer**. En battle royale, le dernier en vie gagne.
 
@@ -75,12 +75,13 @@ L'hôte choisit le mode dans les réglages du salon.
 
 - **Trois modes de jeu** : battle royale, capture du drapeau et roi de la colline, les deux derniers en équipes avec réapparition.
 
-- **Détection des corps en temps réel** avec la caméra arrière (MediaPipe Pose), jusqu'à 5 personnes à l'écran, avec suivi d'une image à l'autre.
-- **Détection à longue portée en visée** : quand tu vises, le jeu analyse le centre de l'image agrandi.
+- **Détection des joueurs en temps réel** avec la caméra arrière : un détecteur de personnes (EfficientDet) repère les joueurs de face comme de dos.
+- **Longue portée** : le jeu analyse en permanence un zoom sur le viseur. Une personne est détectée jusqu'à une trentaine de mètres, davantage dans la lunette du sniper.
+- **Cadres stabilisés par le gyroscope** : quand tu tournes le téléphone, les cibles restent accrochées entre deux analyses.
 - **Tir au toucher** : touche l'écran n'importe où pour tirer, reste appuyé pour le tir automatique.
-- **Armes en 3D** à la première personne, avec recul, flash de bouche, visée et animation de rechargement.
-- **Reconnaissance des joueurs par la tenue** : scan du haut et du bas avec la caméra.
-- **GPS et boussole** : en extérieur, le jeu sait où se trouve chaque joueur et dans quelle direction tu vises, ce qui départage deux tenues proches.
+- **Armes en 3D** à la première personne : fusil d'assaut, sniper et pistolet, avec recul, flamme de bouche, douilles éjectées, visée et rechargement.
+- **Reconnaissance des joueurs par la tenue** : un scan relève la répartition des couleurs du haut et du bas, sans rien choisir à la main.
+- **GPS et boussole** : en extérieur, le jeu sait où se trouve chaque joueur et dans quelle direction tu vises, ce qui départage deux tenues proches. L'état et la précision du GPS sont affichés dans le salon et en jeu.
 - **Zones de dégâts** : tête ×2, torse ×1, bras et jambes ×0,6.
 - **Trois armes** : fusil, sniper avec lunette et zoom, pistolet aux munitions illimitées.
 - **Visée** : un bouton pour zoomer et réduire la dispersion.
@@ -93,14 +94,14 @@ L'hôte choisit le mode dans les réglages du salon.
 - **Multijoueur jusqu'à 10 joueurs**, en pair-à-pair, par lien ou code.
 - **Fil des éliminations**, indicateur de cible sous le viseur, écran de fin avec classement, kills et dégâts.
 - **Mode spectateur** une fois éliminé.
-- **Sons et vibrations** générés par le navigateur, sans fichier audio.
+- **Vrais sons d'armes** (enregistrements libres de droits) et vibrations.
 - **Mode entraînement** solo.
 
 ## Captures d'écran
 
 | Accueil | Salon |
 | --- | --- |
-| <img src="docs/home.png" alt="Écran d'accueil"> | <img src="docs/lobby.png" alt="Salon : code de partie, couleurs et joueurs"> |
+| <img src="docs/home.png" alt="Écran d'accueil"> | <img src="docs/lobby.png" alt="Salon : code de partie, joueurs, tenue scannée et état du GPS"> |
 
 | Radar actif | |
 | --- | --- |
@@ -155,40 +156,42 @@ css/style.css         Styles et animations
 js/main.js            Interface, boucle de jeu, HUD, tir
 js/vision.js          Détection des corps et test de visée
 js/color.js           Reconnaissance des joueurs (tenue + GPS)
-js/compass.js         Boussole : direction visée par la caméra
+js/geo.js             Position GPS filtrée
+js/compass.js         Boussole et gyroscope : direction visée par la caméra
 js/radar.js           Minimap et repères radar
 js/weapon3d.js        Arme en 3D à la première personne
 js/host.js            Règles de la partie (tourne chez l'hôte)
 js/net.js             Connexions pair-à-pair
-js/audio.js           Effets sonores synthétisés
+js/audio.js           Sons (enregistrements + effets synthétisés)
 js/config.js          Tous les réglages : armes, dégâts, règles
 js/demo.js            Mode démo sans caméra
-assets/               Icône et modèles 3D des armes (glTF)
+assets/               Icône, polices, sons et modèles 3D des armes (glTF)
 vendor/               Bibliothèques et modèle de détection embarqués
 ```
 
-**Détection des corps.** [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) tourne dans le navigateur (WebAssembly + GPU) et renvoie 33 points par personne. `vision.js` en tire des formes simples : un cercle pour la tête, une capsule pour le torse, des segments pour les membres. Un tir touche si le point visé tombe dans l'une de ces formes. Aucune image ne quitte le téléphone.
+**Détection des joueurs.** Tout tourne dans le navigateur (WebAssembly + GPU), aucune image ne quitte le téléphone. `vision.js` enchaîne quatre étapes :
 
-Trois mécanismes rendent la détection plus fiable :
+- *Un détecteur de personnes.* [EfficientDet-Lite0](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) repère les silhouettes, de face comme de dos. À chaque image, il analyse une portion différente : un zoom ×3 sur le centre (là où se trouve le viseur), le carré central, puis les côtés. C'est le zoom sur le viseur qui donne la portée : une personne qui ne fait que 7 % de la hauteur de l'image est encore détectée, contre 45 % avec une analyse de l'image entière. Dans la lunette du sniper, le zoom passe à ×5.
+- *Le suivi.* Chaque personne devient une piste : cadre lissé, identité décidée par un vote sur plusieurs images. Entre deux analyses, le gyroscope du téléphone décale les cadres quand la caméra tourne, pour qu'ils restent sur leur cible.
+- *La pose.* Pour la personne visée, [MediaPipe Pose](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) précise la tête, le torse, les bras et les jambes. Sans pose (joueur de dos, trop loin), les zones sont déduites des proportions du cadre.
+- *Le tir.* Un tir touche si le point visé tombe dans une des formes : un cercle pour la tête, une capsule pour le torse, des segments pour les membres. Une petite marge aide à toucher les cibles lointaines.
 
-- *Deux modèles.* Le jeu démarre avec le modèle « full », plus précis de loin et de profil. Il mesure le temps d'analyse et bascule tout seul sur le modèle « lite », plus rapide, si le téléphone ne suit pas.
-- *Suivi.* Chaque corps est suivi d'une image à l'autre. S'il est perdu un court instant (jusqu'à 0,35 s), il reste visible et touchable, et l'identité du joueur est décidée par un vote sur plusieurs images au lieu d'une seule.
-- *Zoom en visée.* Quand tu vises, seul le centre de l'image est analysé, agrandi. Un joueur lointain occupe ainsi plus de place et est détecté de plus loin, surtout à la lunette du sniper.
-
-Les seuils sont dans `DETECTION` (`js/config.js`).
+Si le téléphone est lent, la pose est calculée moins souvent, puis plus du tout. Ajouter `?cpu` à l'adresse force le calcul sur le processeur, utile si l'affichage se comporte bizarrement. Les seuils sont dans `DETECTION` (`js/config.js`).
 
 **Qui ai-je touché ?** Deux indices sont combinés.
 
-1. *La tenue.* Pendant le scan, la détection du corps repère le torse et les cuisses du joueur visé, et le jeu enregistre la couleur moyenne du haut et du bas. En partie, il relève la tenue de chaque corps détecté et la compare à celles des joueurs. La comparaison porte surtout sur la teinte, pour rester stable entre l'ombre et le soleil, et le haut compte plus que le bas.
-2. *Le GPS et la boussole.* Chaque téléphone connaît sa position et la direction de sa caméra. Quand tu vises un corps, le jeu calcule dans quelle direction il se trouve et regarde quels joueurs sont réellement par là. Un joueur situé dans la bonne direction gagne un bonus, un joueur situé ailleurs prend une pénalité. Cet indice n'est utilisé qu'à plus de 6 mètres, car en dessous l'erreur du GPS est trop grande.
+1. *La tenue.* Pendant le scan, le jeu relève sur plusieurs images la répartition des couleurs du haut (torse) et du bas (cuisses) : douze teintes et quatre niveaux de gris. Cette signature est envoyée à l'hôte. En partie, il relève de la même façon la tenue de chaque personne détectée et la compare à celles des joueurs. La comparaison tolère les changements de lumière, et le haut compte plus que le bas. Si deux joueurs sont presque aussi plausibles, le jeu ne tranche pas.
+2. *Le GPS et la boussole.* Chaque téléphone connaît sa position et la direction de sa caméra. Quand tu vises quelqu'un, le jeu calcule dans quelle direction il se trouve et regarde quels joueurs sont réellement par là. Un joueur situé dans la bonne direction gagne un bonus, un joueur situé ailleurs prend une pénalité. La précision annoncée par chaque GPS est prise en compte.
 
-La tenue décide, le GPS départage. À deux joueurs, tout corps visé est considéré comme l'adversaire.
+La tenue décide, le GPS départage. Une personne dont la tenue ne ressemble à celle d'aucun joueur est ignorée.
 
-**Armes 3D.** Les armes sont des modèles glTF affichés avec [three.js](https://threejs.org/) dans un calque transparent au-dessus de la caméra.
+**GPS et boussole.** `geo.js` lance la localisation dès l'entrée dans le salon, parce que le premier point GPS met souvent 10 à 30 secondes à arriver. Les points sont filtrés selon leur précision, et la localisation redémarre seule après une erreur. `compass.js` combine le gyroscope (rapide et fluide) et le magnétomètre (lent, mais orienté vers le nord) pour donner un cap stable, y compris sur un iPhone tenu à l'horizontale.
+
+**Armes 3D.** Les armes sont des modèles glTF affichés avec [three.js](https://threejs.org/) dans un calque transparent au-dessus de la caméra. `weapon3d.js` les repeint (métal sombre et une couleur d'accent par arme) et les éclaire avec un petit studio virtuel pour obtenir des reflets.
 
 **Multijoueur sans serveur.** Les téléphones se parlent directement en WebRTC grâce à [PeerJS](https://peerjs.com/). Le téléphone de l'hôte fait autorité : il reçoit les tirs, calcule les dégâts, gère la zone et diffuse l'état de la partie chaque seconde. Seule la mise en relation initiale passe par le serveur public gratuit de PeerJS.
 
-**Positions.** Pendant la partie, chaque téléphone envoie sa position GPS à l'hôte toutes les 2 secondes. L'hôte s'en sert pour la zone et la redistribue aux téléphones des joueurs pour la reconnaissance et le radar. Les positions des ennemis ne sont affichées que pendant un scan radar. Elles ne sortent pas de la partie et ne sont pas enregistrées.
+**Positions.** Dès le salon, chaque téléphone envoie sa position GPS et sa précision à l'hôte toutes les secondes. L'hôte s'en sert pour la zone et la redistribue aux téléphones des joueurs pour la reconnaissance et le radar. Les positions des ennemis ne sont affichées que pendant un scan radar. Elles ne sortent pas de la partie et ne sont pas enregistrées.
 
 **Modes à objectif.** Toute la logique tourne chez l'hôte, dans `js/host.js` : chaque seconde, il compare les positions GPS des joueurs en vie aux drapeaux et à la colline, fait avancer le score et diffuse l'état. Les téléphones ne font qu'afficher. La précision dépend donc du GPS (5 à 15 m), d'où des rayons de 12 et 15 m.
 
@@ -210,20 +213,21 @@ Le mode démo permet de travailler l'interface sans caméra ni réseau : `?demo=
 
 ## Personnaliser le jeu
 
-Tout l'équilibrage est dans [`js/config.js`](js/config.js) : dégâts, chargeurs, cadence, dispersion et zoom de chaque arme, multiplicateurs tête/torse/membres, soins, récompenses, radar (`radarStart`, `radarMax`, `radarTime`, `radarRange`), vitesse de la zone et de la tempête, tolérance de reconnaissance des couleurs (`COLOR_MATCH_MAX`). Les modes à objectif se règlent dans `OBJ` (délai de réapparition, rayons, captures et points pour gagner) et les équipes dans `TEAMS`.
+Tout l'équilibrage est dans [`js/config.js`](js/config.js) : dégâts, chargeurs, cadence, dispersion et zoom de chaque arme, multiplicateurs tête/torse/membres, soins, récompenses, radar (`radarStart`, `radarMax`, `radarTime`, `radarRange`), vitesse de la zone et de la tempête, tolérance de reconnaissance des tenues (`OUTFIT_MATCH_MAX`). Les modes à objectif se règlent dans `OBJ` (délai de réapparition, rayons, captures et points pour gagner) et les équipes dans `TEAMS`.
 
-Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_ORDER`, un modèle `.glb` dans `assets/models/` (déclaré dans `js/weapon3d.js`) et un son dans `js/audio.js`.
+Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_ORDER`, un modèle `.glb` dans `assets/models/` (déclaré dans `js/weapon3d.js`) et un son dans `assets/sounds/` (déclaré dans `js/audio.js`).
 
 ## Limites connues et dépannage
 
 - **La caméra ne démarre pas.** Il faut ouvrir le jeu en HTTPS, dans Chrome (Android) ou Safari (iPhone), et autoriser la caméra. Les navigateurs intégrés à Instagram, Snapchat ou Messenger bloquent souvent la caméra : ouvre le lien dans le vrai navigateur.
 - **Impossible de rejoindre la partie.** Les connexions directes entre téléphones passent mal sur certains réseaux mobiles (4G/5G) et Wi-Fi d'entreprise ou d'école. Le plus fiable est d'être tous sur le même Wi-Fi ou sur le partage de connexion d'un des joueurs. Pour jouer partout, ajoute un serveur TURN dans `ICE_SERVERS` (`js/config.js`).
 - **« Joueur non reconnu ».** Les tenues sont trop proches ou la lumière trop faible. Scannez les tenues sur le lieu de la partie, dans la même lumière. Évitez deux joueurs en noir, gris ou blanc. Le salon signale les tenues trop proches.
-- **Boussole.** Elle est sensible au métal et aux aimants (coques, voitures) et moins fiable sur iPhone tenu à l'horizontale. Quand le GPS et la boussole sont actifs, une petite icône de boussole apparaît à côté de ton pseudo en jeu. Sinon, seule la tenue est utilisée.
-- **Portée.** Sans viser, la détection fonctionne bien jusqu'à une dizaine de mètres, moins dans la pénombre. En visée, et surtout à la lunette, elle porte nettement plus loin parce que le jeu analyse le centre de l'image agrandi. La portée réelle dépend de la caméra et de la lumière.
+- **Boussole.** Elle est sensible au métal et aux aimants (coques, voitures). Sur iPhone, il faut accepter la demande d'accès aux capteurs de mouvement à l'entrée dans la partie. Quand le GPS et la boussole sont actifs, une petite icône de boussole apparaît à côté de ton pseudo en jeu. Sinon, seule la tenue est utilisée.
+- **Portée.** Au centre de l'écran, une personne est détectée jusqu'à une trentaine de mètres en plein jour, plus loin à la lunette. Sur les côtés de l'image, la portée est plus courte : c'est le viseur qui compte. La portée réelle dépend de la caméra et de la lumière.
+- **Téléphone lent.** La détection demande de la puissance. Sur un téléphone ancien, les cadres se rafraîchissent moins souvent ; le gyroscope compense en partie.
 - **L'hôte doit rester dans la partie.** Si son téléphone se verrouille ou quitte la page, la partie s'arrête pour tout le monde.
 - **Modes à objectif.** Ils reposent entièrement sur le GPS : à jouer dehors, avec la localisation autorisée sur tous les téléphones. Un joueur sans GPS peut tirer mais ne peut ni prendre un drapeau ni tenir la colline. Espacez les bases d'au moins 50 m.
-- **GPS.** La précision est de 5 à 15 m en extérieur et mauvaise en intérieur : désactive la zone pour jouer dedans. En intérieur, la reconnaissance repose sur la tenue seule.
+- **GPS.** Le salon affiche son état : recherche, précision, ou refus. S'il est refusé, autorise la localisation pour le site dans les réglages du navigateur (sur iPhone : Réglages → Confidentialité → Service de localisation → Safari), puis recharge la page. La précision est de 5 à 15 m en extérieur et mauvaise en intérieur : désactive la zone pour jouer dedans. En intérieur, la reconnaissance repose sur la tenue seule.
 - **Radar.** Il dépend du GPS de chacun : un joueur sans GPS (ou en intérieur) n'apparaît pas, et la position affichée peut avoir 5 à 15 m d'erreur. Le bouton refuse le scan tant que ton propre GPS ne répond pas, sans consommer de charge.
 - **Triche.** Le jeu fait confiance aux téléphones des joueurs. C'est fait pour jouer entre amis.
 - **iPhone.** Pas de plein écran ni de vibrations dans Safari. « Ajouter à l'écran d'accueil » donne une vue plus immersive.
@@ -242,4 +246,7 @@ Pour ajouter une arme, ajoute une entrée dans `WEAPONS`, son nom dans `WEAPON_O
 Contenus tiers embarqués :
 
 - [MediaPipe Tasks Vision](https://github.com/google-ai-edge/mediapipe) (Apache 2.0), [PeerJS](https://github.com/peers/peerjs) (MIT) et [three.js](https://github.com/mrdoob/three.js) (MIT), dans `vendor/`.
-- Modèles 3D des armes : [Blaster Kit](https://kenney.nl/assets/blaster-kit) de Kenney, domaine public (CC0), dans `assets/models/`.
+- Modèle de détection [EfficientDet-Lite0](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) (Apache 2.0), dans `vendor/models/`.
+- Modèles 3D des armes : Low Poly Guns de [Quaternius](https://quaternius.com), domaine public (CC0). Détail dans [`assets/models/CREDITS.md`](assets/models/CREDITS.md).
+- Sons : enregistrements du domaine public (CC0). Détail dans [`assets/sounds/CREDITS.md`](assets/sounds/CREDITS.md).
+- Polices Barlow et Barlow Condensed (SIL Open Font License), dans `assets/fonts/`.

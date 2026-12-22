@@ -61,7 +61,7 @@ export function runDemo(mode, api) {
     p4: { name: 'Sofia', color: [50, 170, 80], bottom: null, hp: 0, shield: 0, alive: false, kills: 0, dmg: 35, heals: 0, place: 4 },
   };
   const now = Date.now();
-  const state = { phase: 'lobby', settings: { duration: 300, zone: 150, hp: 100, hide: 20 }, players, pos: {}, t0: now - 96000, stormAt: now + 204000, zone: null, winner: null, now };
+  const state = { phase: 'lobby', settings: { mode: 'br', duration: 300, zone: 150, hp: 100, hide: 20 }, players, pos: {}, t0: now - 96000, stormAt: now + 204000, zone: null, winner: null, now };
   // Modes à objectif : Antoine et Max (Bleue) contre Léa et Sofia (Rouge).
   const team = /ctf|koth/.test(mode);
   if (team) {
@@ -90,6 +90,8 @@ export function runDemo(mode, api) {
   api.me.outfit = { top: players.host.color, bottom: players.host.bottom, sig: null }; api.me.name = 'Antoine';
 
   if (mode === 'lobby' || mode === 'lobby-ctf') {
+    api.setPos({ lat: 48.8462, lon: 2.3371, acc: 4 });
+    for (const k of ['p2', 'p3']) Object.assign(players[k], { sig: {}, gps: true });
     api.enterLobby(); api.onState(state);
     if (location.hostname === 'localhost') document.getElementById('share-url').textContent = 'https://monsieuripip.github.io/lensfire/?room=K7XQ2';
     setTimeout(() => { document.getElementById('lobby-error').textContent = ''; }, 300);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#07090d">
+  <meta name="theme-color" content="#0a0c10">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -11,6 +11,7 @@
   <title>Lensfire</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/BarlowCondensed-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
 </head>
@@ -33,6 +34,11 @@
       <g id="i-radar" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 12 18.4 5.6"/><path d="M19.5 12A7.5 7.5 0 1 1 12 4.5"/><path d="M15.5 12A3.5 3.5 0 1 1 12 8.5"/><circle cx="12" cy="12" r="1" fill="currentColor"/></g>
       <g id="i-compass" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></g>
     </defs>
+      <g id="i-check" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></g>
+      <g id="i-gps" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/></g>
+      <g id="i-shirt" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M8.5 4 4 6.5 2.8 10.6l3.2 1V20h12v-8.4l3.2-1L20 6.5 15.5 4a3.5 3.5 0 0 1-7 0z"/></g>
+      <g id="i-exit" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14M10 8l-4 4 4 4M6 12h9"/></g>
+      <g id="i-play" fill="currentColor"><path d="M8 5.2v13.6a.8.8 0 0 0 1.2.7l11-6.8a.8.8 0 0 0 0-1.4l-11-6.8a.8.8 0 0 0-1.2.7z"/></g>
   </svg>
 
   <!-- Vue de jeu : caméra + arme 3D + HUD -->
@@ -53,8 +59,11 @@
     <div id="floaters"></div>
 
     <div id="hud">
-      <button id="btn-quit" class="hud-btn" aria-label="Quitter"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
-      <canvas id="minimap" aria-label="Radar"></canvas>
+      <div id="hud-map">
+        <canvas id="minimap" aria-label="Radar"></canvas>
+        <span id="gps-chip" data-state="off">GPS</span>
+      </div>
+      <button id="btn-quit" class="hud-btn small" aria-label="Quitter"><svg viewBox="0 0 24 24"><use href="#i-close"/></svg></button>
 
       <div id="hud-top">
         <div class="stat"><b id="alive-count">0</b><span id="alive-label">en vie</span></div>
@@ -64,30 +73,32 @@
       <div id="objective" class="hidden"><svg id="obj-arrow" viewBox="0 0 24 24"><use href="#i-arrow"/></svg><svg id="obj-icon" viewBox="0 0 24 24"><use href="#i-flag"/></svg><span id="obj-text"></span></div>
       <div id="obj-alert" class="hidden"></div>
       <div id="killfeed"></div>
-      <div id="toast"></div>
 
       <div id="hud-left">
         <div id="player-tag"></div>
         <div class="vitals">
-          <div class="bar shield"><div id="shield-fill"></div></div>
-          <div class="bar hp"><div id="hp-fill"></div></div>
-          <div class="vitals-num"><b id="hp-text">100</b><span id="shield-text">+50</span></div>
+          <b id="hp-text">100</b>
+          <div class="bars">
+            <div class="bar shield"><div id="shield-fill"></div></div>
+            <div class="bar hp"><div id="hp-fill"></div></div>
+          </div>
+          <span id="shield-text">+50</span>
         </div>
         <div class="chips">
-          <button id="btn-heal" class="chip-btn"><svg viewBox="0 0 24 24"><use href="#i-heal"/></svg>Soin<b id="heal-count">2</b></button>
+          <button id="btn-heal" class="chip-btn heal"><svg viewBox="0 0 24 24"><use href="#i-heal"/></svg><span>Soin</span><b id="heal-count">2</b></button>
           <button id="btn-radar" class="chip-btn radar"><svg viewBox="0 0 24 24"><use href="#i-radar"/></svg><span id="radar-label">Radar</span><b id="radar-count">1</b></button>
         </div>
       </div>
 
       <div id="hud-right">
+        <div id="ammo-box">
+          <div id="weapon-name">Fusil</div>
+          <div id="ammo"><b id="ammo-cur">30</b><span id="ammo-res">90</span></div>
+        </div>
         <div id="hud-buttons">
           <button id="btn-switch" class="hud-btn" aria-label="Changer d'arme"><svg viewBox="0 0 24 24"><use href="#i-swap"/></svg></button>
           <button id="btn-reload" class="hud-btn" aria-label="Recharger"><svg viewBox="0 0 24 24"><use href="#i-reload"/></svg></button>
           <button id="btn-aim" class="hud-btn big" aria-label="Viser"><svg viewBox="0 0 24 24"><use href="#i-aim"/></svg></button>
-        </div>
-        <div id="ammo-box">
-          <div id="weapon-name">Fusil</div>
-          <div id="ammo"><b id="ammo-cur">30</b><span id="ammo-res">90</span></div>
         </div>
       </div>
 
@@ -105,85 +116,89 @@
 
   <!-- Accueil -->
   <section id="screen-home" class="screen">
-    <div class="shell home">
-      <header class="brand">
-        <img src="assets/icon.svg" alt="" width="56" height="56">
-        <div>
-          <h1>LENS<span>FIRE</span></h1>
-          <p>Le battle royale dans la vraie vie.</p>
-        </div>
-      </header>
+    <div class="home">
+      <div class="hero">
+        <div class="logo"><img src="assets/icon.svg" alt="" width="40" height="40"><span>Lensfire</span></div>
+        <h1>Le battle royale<br>dans la <em>vraie vie</em>.</h1>
+        <p class="lead">Ton téléphone devient ton arme. La caméra repère tes amis, tu vises, tu touches l'écran.</p>
+        <ul class="facts">
+          <li><b>2 à 10</b><span>joueurs</span></li>
+          <li><b>3</b><span>modes de jeu</span></li>
+          <li><b>0</b><span>installation</span></li>
+        </ul>
+      </div>
 
-      <div class="card">
+      <div class="panel play">
         <label class="field">
           <span>Pseudo</span>
           <input id="in-name" maxlength="14" autocomplete="nickname" placeholder="Ton pseudo">
         </label>
-        <button id="btn-create" class="btn primary">Créer une partie</button>
+        <button id="btn-create" class="btn primary"><svg viewBox="0 0 24 24"><use href="#i-play"/></svg>Créer une partie</button>
         <div class="divider"><span>ou rejoindre</span></div>
         <div class="join">
           <input id="in-code" maxlength="5" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false">
           <button id="btn-join" class="btn">Rejoindre</button>
         </div>
         <p id="home-error" class="error"></p>
+        <div class="links">
+          <button id="btn-training" class="link"><svg viewBox="0 0 24 24"><use href="#i-target"/></svg>Entraînement solo</button>
+          <button id="btn-howto" class="link">Comment jouer</button>
+        </div>
       </div>
-
-      <footer class="links">
-        <button id="btn-training" class="link"><svg viewBox="0 0 24 24"><use href="#i-target"/></svg>Entraînement solo</button>
-        <button id="btn-howto" class="link">Comment jouer</button>
-      </footer>
     </div>
   </section>
 
   <!-- Comment jouer -->
   <section id="screen-howto" class="screen hidden">
-    <div class="shell">
-      <div class="card scroll">
+    <div class="sheet">
+      <header class="sheet-head">
         <h2>Comment jouer</h2>
-        <ol class="steps">
-          <li><b>Une tenue par joueur.</b> Le jeu reconnaît chaque joueur à sa tenue, haut et bas. Plus vos hauts sont de couleurs différentes, mieux c'est.</li>
-          <li><b>Un lien pour tous.</b> Un joueur crée la partie et partage le lien ou le code à 5 caractères.</li>
-          <li><b>Scannez-vous.</b> Dans le salon, touche « Scanner une tenue », vise un joueur de la tête aux genoux et valide. Faites-le pour chacun.</li>
-          <li><b>Visez, touchez l'écran.</b> Téléphone à l'horizontale. Un toucher tire, un appui long tire en rafale avec le fusil. Tête ×2, bras et jambes ×0,6.</li>
-          <li><b>Trois armes.</b> Fusil, sniper à lunette et pistolet. Le bouton de visée zoome et resserre le tir.</li>
-          <li><b>Survivre.</b> Bouclier, kits de soin (4 s sans tirer), ravitaillement toutes les 90 s. Chaque élimination te rend bouclier, munitions et soin.</li>
-          <li><b>Trois modes.</b> Battle royale (le dernier en vie gagne), Capture du drapeau et Roi de la colline. Dans les deux derniers, on joue en deux équipes et on réapparaît 10 s après avoir été éliminé. Les drapeaux et la colline sont des points GPS posés dans le salon.</li>
-          <li><b>Radar.</b> Le bouton Radar montre les ennemis pendant 8 s sur la minimap et au-dessus de leur position dans la caméra. Une charge au départ, une de plus par élimination et à chaque ravitaillement. Les joueurs repérés sont prévenus.</li>
-          <li><b>GPS et boussole.</b> Dehors, le jeu sait où est chaque joueur et dans quelle direction tu vises. Il s'en sert pour départager deux tenues proches, et pour la zone qui rétrécit.</li>
-        </ol>
-        <p class="note">Jouez dans un endroit sûr et bien éclairé, loin des routes. Prévenez les gens autour de vous.</p>
         <button class="btn primary back">Compris</button>
-      </div>
+      </header>
+      <ol class="steps">
+        <li><b>Un lien pour tous</b><span>Un joueur crée la partie et partage le lien ou le code à 5 caractères.</span></li>
+        <li><b>Scannez vos tenues</b><span>Dans le salon, touche « Scanner une tenue », cadre un joueur de la tête aux genoux et valide. Le jeu mémorise ses couleurs pour le reconnaître. Portez des hauts bien différents.</span></li>
+        <li><b>Visez, touchez l'écran</b><span>Téléphone à l'horizontale. Un toucher tire, un appui long tire en rafale au fusil. Tête ×2, bras et jambes ×0,6.</span></li>
+        <li><b>Trois armes</b><span>Fusil d'assaut, sniper à lunette et pistolet. Le bouton de visée zoome et resserre le tir.</span></li>
+        <li><b>Survivre</b><span>Bouclier, kits de soin (4 s sans tirer), ravitaillement toutes les 90 s. Chaque élimination rend bouclier, munitions et soin.</span></li>
+        <li><b>Trois modes</b><span>Battle royale, Capture du drapeau et Roi de la colline. Dans les deux derniers, on joue en deux équipes et on réapparaît après 10 s. Drapeaux et colline sont des points GPS posés dans le salon.</span></li>
+        <li><b>Radar</b><span>Montre les ennemis pendant 8 s sur la minimap et dans la caméra. Une charge au départ, une de plus par élimination et par ravitaillement. Les joueurs repérés sont prévenus.</span></li>
+        <li><b>GPS et boussole</b><span>Dehors, le jeu sait où est chaque joueur et où tu vises. Il s'en sert pour le radar, la zone qui rétrécit et pour départager deux tenues proches.</span></li>
+      </ol>
+      <p class="note">Jouez dans un endroit sûr et bien éclairé, loin des routes. Prévenez les gens autour de vous.</p>
     </div>
   </section>
 
   <!-- Salon -->
   <section id="screen-lobby" class="screen hidden">
-    <div class="shell lobby">
-      <div class="card scroll">
-        <div class="lobby-head">
-          <div>
-            <span class="label">Code de la partie</span>
-            <div id="room-code" class="code">-----</div>
-          </div>
-          <button id="btn-share" class="btn primary"><svg viewBox="0 0 24 24"><use href="#i-share"/></svg><span>Partager</span></button>
+    <div class="lobby">
+      <header class="lobby-bar">
+        <div class="room">
+          <span class="label">Code de la partie</span>
+          <div id="room-code" class="code">-----</div>
         </div>
         <p id="share-url" class="mono"></p>
+        <button id="btn-share" class="btn primary"><svg viewBox="0 0 24 24"><use href="#i-share"/></svg><span>Partager</span></button>
+        <button id="btn-leave" class="btn ghost" aria-label="Quitter le salon"><svg viewBox="0 0 24 24"><use href="#i-exit"/></svg></button>
+      </header>
 
+      <div class="panel scroll players">
         <h3>Joueurs <span id="player-count"></span></h3>
         <ul id="player-list" class="list"></ul>
         <button id="btn-team" class="btn hidden">Changer d'équipe</button>
-        <button id="btn-leave" class="link danger">Quitter le salon</button>
       </div>
 
-      <div class="card scroll">
+      <div class="panel setup">
+        <div class="scroll-area">
         <h3>Ta tenue</h3>
         <div class="outfit-row">
-          <div id="my-color-preview" class="outfit"><i></i><i></i></div>
-          <button id="btn-scan" class="btn"><svg viewBox="0 0 24 24"><use href="#i-scan"/></svg><span>Scanner une tenue</span></button>
+          <div id="my-color-preview" class="outfit big"><i></i><i></i></div>
+          <div class="outfit-side">
+            <button id="btn-scan" class="btn"><svg viewBox="0 0 24 24"><use href="#i-scan"/></svg><span>Scanner une tenue</span></button>
+            <p id="outfit-hint" class="note"></p>
+          </div>
         </div>
-        <p id="outfit-hint" class="note"></p>
-        <p id="gps-status" class="note gps-line" data-state="off"></p>
+        <p id="gps-status" class="status-line" data-state="off"></p>
 
         <div id="obj-box" class="hidden">
           <h3>Objectif</h3>
@@ -234,10 +249,11 @@
               </select>
             </label>
           </div>
-          <button id="btn-start" class="btn primary big">Lancer la partie</button>
+        </div>
         </div>
         <p id="lobby-wait" class="note">En attente de l'hôte…</p>
         <p id="lobby-error" class="error"></p>
+        <button id="btn-start" class="btn primary big hidden">Lancer la partie</button>
       </div>
     </div>
   </section>
@@ -245,13 +261,16 @@
   <!-- Scan d'une tenue -->
   <section id="screen-scan" class="screen hidden">
     <video id="scan-video" playsinline muted autoplay></video>
-    <div class="scan-frame"></div>
-    <div class="scan-top"><p id="scan-status">Vise le joueur de la tête aux genoux.</p></div>
+    <div class="scan-frame"><i></i><i></i><i></i><i></i></div>
+    <div class="scan-top">
+      <p id="scan-status">Cadre le joueur de la tête aux genoux.</p>
+      <div class="scan-meter"><div id="scan-progress"></div></div>
+    </div>
     <div class="scan-bar">
       <div id="scan-preview" class="outfit big"><i></i><i></i></div>
       <label class="field"><span>Tenue de</span><select id="scan-target"></select></label>
-      <button id="btn-scan-ok" class="btn primary" disabled>Valider</button>
       <button id="btn-scan-cancel" class="btn">Annuler</button>
+      <button id="btn-scan-ok" class="btn primary" disabled><svg viewBox="0 0 24 24"><use href="#i-check"/></svg>Valider</button>
     </div>
   </section>
 
@@ -265,21 +284,24 @@
 
   <!-- Fin de partie -->
   <section id="screen-end" class="screen hidden">
-    <div class="shell end">
+    <div class="end">
       <header class="end-head">
         <span class="label">Fin de partie</span>
         <h1 id="end-title">Victoire</h1>
         <p id="end-sub"></p>
-      </header>
-      <div class="card scroll">
-        <ol id="end-ranking" class="list ranking"></ol>
         <div class="row">
           <button id="btn-again" class="btn primary">Retour au salon</button>
           <button id="btn-end-quit" class="btn">Quitter</button>
         </div>
+      </header>
+      <div class="panel scroll">
+        <h3>Classement</h3>
+        <ol id="end-ranking" class="list ranking"></ol>
       </div>
     </div>
   </section>
+
+  <div id="toast"></div>
 
   <!-- Demande de tourner le téléphone -->
   <div id="rotate-hint">

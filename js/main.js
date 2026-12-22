@@ -106,6 +106,9 @@ async function ensureCamera() {
   await video.play().catch(() => {});
 }
 
+// Petit clic sur les boutons des menus.
+document.addEventListener('click', (e) => { if (e.target.closest('.btn, .link, .chip-btn, .hud-btn')) { unlockAudio(); play('ui'); } }, true);
+
 // ---------- Accueil ----------
 $('in-name').value = me.name;
 const roomParam = normCode(params.get('room'));
@@ -179,6 +182,7 @@ function enterLobby() {
   $('share-url').textContent = shareUrl();
   $('host-settings').classList.toggle('hidden', !session.isHost);
   $('lobby-wait').classList.toggle('hidden', session.isHost);
+  $('btn-start').classList.toggle('hidden', !session.isHost);
   $('lobby-error').textContent = '';
   renderColors();
   show('lobby');
@@ -217,11 +221,13 @@ function renderLobby() {
     const close = ids.some((o) => o !== id && outfitsClash(p, state.players[o]));
     clash ||= close;
     const li = document.createElement('li');
-    if (close || !p.sig) li.classList.add('warn');
     if (id === myId()) li.classList.add('me');
-    const tag = close ? 'Tenue trop proche d\'une autre' : !p.sig ? 'Tenue à scanner' : !p.gps ? 'Sans GPS' : p.host ? 'Hôte' : 'Prêt';
     const team = teamMode() ? `<span class="team-dot" style="background:${teamCss(p.team)}" title="${teamName(p.team)}"></span>` : '';
-    li.innerHTML = `${team}${outfitHtml(p)}<b>${esc(p.name)}</b>${p.host && tag !== 'Hôte' ? '<span class="muted">hôte</span>' : ''}<span class="tag">${tag}</span>`;
+    const role = [id === myId() ? 'Toi' : '', p.host ? 'Hôte' : '', teamMode() ? teamName(p.team) : ''].filter(Boolean).join(' · ');
+    const outfit = close ? ['warn', 'Trop proche'] : p.sig ? ['ok', 'Tenue'] : ['warn', 'À scanner'];
+    li.innerHTML = `${team}${outfitHtml(p)}<div class="who"><b>${esc(p.name)}</b>${role ? `<small>${role}</small>` : ''}</div>`
+      + `<span class="pills"><span class="pill ${outfit[0]}"><svg viewBox="0 0 24 24"><use href="#i-shirt"/></svg>${outfit[1]}</span>`
+      + `<span class="pill ${p.gps ? 'ok' : ''}"><svg viewBox="0 0 24 24"><use href="#i-gps"/></svg>GPS</span></span>`;
     li.dataset.team = teamMode() ? p.team : '';
     list.appendChild(li);
   }
@@ -350,7 +356,7 @@ $('btn-scan').onclick = async () => {
   sel.innerHTML = Object.entries(state.players).map(([id, p]) => `<option value="${esc(id)}">${esc(p.name)}${id === myId() ? ' (moi)' : ''}</option>`).join('');
   // Par défaut, le premier joueur dont la tenue manque (on scanne rarement soi-même).
   sel.value = Object.keys(state.players).find((id) => id !== myId() && !state.players[id].sig) || myId();
-  scanned = null; $('btn-scan-ok').disabled = true;
+  scanned = null; $('btn-scan-ok').disabled = true; $('scan-progress').style.width = '0%';
   $('scan-preview').innerHTML = '<i class="none"></i><i class="none"></i>';
   show('scan');
   resetTracking();
@@ -359,9 +365,10 @@ $('btn-scan').onclick = async () => {
     const status = $('scan-status');
     if (!visionReady()) { status.textContent = 'Chargement de la détection…'; return; }
     const o = sv.readyState >= 2 ? scanOutfit(sv) : null;
-    if (!o) { status.textContent = 'Personne en vue. Recule pour voir le joueur de la tête aux genoux.'; return; }
+    if (!o) { status.textContent = 'Personne en vue. Recule pour cadrer le joueur de la tête aux genoux.'; return; }
     $('scan-preview').innerHTML = `<i style="background:${css(o.top)}"></i><i ${o.bottom ? `style="background:${css(o.bottom)}"` : 'class="none"'}></i>`;
-    if (o.samples < SCAN_FRAMES) { status.textContent = `Analyse de la tenue… ${Math.round(o.samples / SCAN_FRAMES * 100)} %`; return; }
+    $('scan-progress').style.width = `${Math.min(100, Math.round(o.samples / SCAN_FRAMES * 100))}%`;
+    if (o.samples < SCAN_FRAMES) { status.textContent = 'Analyse de la tenue… ne bouge pas'; return; }
     scanned = o; $('btn-scan-ok').disabled = false;
     status.textContent = o.bottom ? 'Tenue relevée. Tu peux valider.' : 'Haut relevé. Recule un peu pour voir aussi le bas, ou valide.';
   }, 160);
@@ -479,6 +486,7 @@ async function startGame() {
   local.lastShot = 0; local.healStart = 0; local.bodies = []; local.score = 0; local.lastCount = null;
   for (const [k, w] of Object.entries(WEAPONS)) { local.ammo[k] = w.mag; local.reserve[k] = training ? Infinity : w.reserve; }
   document.body.classList.add('in-game');
+  document.body.classList.toggle('training', training);
   document.body.classList.remove('dead', 'low-hp', 'aiming', 'scoped');
   $('stage').classList.remove('hidden');
   $('killfeed').innerHTML = '';
@@ -834,7 +842,7 @@ function drawOverlay() {
   const sc = Math.max(W / vw, H / vh), ox = (W - vw * sc) / 2, oy = (H - vh * sc) / 2;
   const zoom = local.aiming ? WEAPONS[local.weapon].zoom : 1;
   octx.lineWidth = 3 / zoom; octx.lineJoin = 'round';
-  octx.font = `700 ${14 / zoom}px system-ui, sans-serif`; octx.textAlign = 'center';
+  octx.font = `700 ${17 / zoom}px "Barlow Condensed", system-ui, sans-serif`; octx.textAlign = 'center';
   for (const b of local.bodies) {
     const p = b.playerId && state.players[b.playerId];
     const col = training ? '#ffb020' : p ? (teamMode() ? teamCss(p.team) : css(p.color)) : 'rgba(255,255,255,.55)';

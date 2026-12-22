@@ -449,6 +449,8 @@ export function resetTracking() { tracks = []; stepIdx = 0; }
 export function scanOutfit(source) {
   const bodies = detect(source, { scan: true }).filter((b) => !b.stale && b.sig);
   if (!bodies.length) return null;
-  const b = bodies.reduce((m, c) => (c.box.y1 - c.box.y0 > m.box.y1 - m.box.y0 ? c : m));
+  // La personne cadrée : grande et proche du centre de l'image.
+  const rank = (c) => (c.box.y1 - c.box.y0) / frame.h - Math.abs((c.box.x0 + c.box.x1) / 2 - frame.w / 2) / frame.w * 2.5;
+  const b = bodies.reduce((m, c) => (rank(c) > rank(m) ? c : m));
   return { top: b.color, bottom: b.bottom, sig: b.sig, samples: b.track.sigN, box: b.box, frame: { ...frame } };
 }
